@@ -107,6 +107,12 @@ if ($tenantDomain = config('branding.tenant_domain')) {
     Route::domain('{subdomain}.'.$tenantDomain)->name('public.tenant.')->group(function (): void {
         Route::get('/', [PublicAcademyWebsiteController::class, 'home'])->name('home');
         Route::get('logo', [PublicAcademyWebsiteController::class, 'logo'])->name('logo');
+        // Some browsers and link-preview crawlers request these conventional paths without
+        // consulting the page's <link rel="icon"> tags. Production Nginx must forward these
+        // paths to Laravel instead of serving Bootcademy's static files from public/.
+        Route::get('favicon.ico', [PublicAcademyWebsiteController::class, 'logo'])->name('favicon');
+        Route::get('apple-touch-icon.png', [PublicAcademyWebsiteController::class, 'logo'])->name('apple-touch-icon');
+        Route::get('apple-touch-icon-precomposed.png', [PublicAcademyWebsiteController::class, 'logo'])->name('apple-touch-icon-precomposed');
         Route::get('programmes', [PublicAcademyWebsiteController::class, 'programmes'])->name('programmes');
         Route::get('programmes/{programme}', [PublicAcademyWebsiteController::class, 'programme'])->whereNumber('programme')->name('programme');
         Route::get('programmes/{programme}/image', [PublicAcademyWebsiteController::class, 'programmeImage'])->whereNumber('programme')->name('programme-image');

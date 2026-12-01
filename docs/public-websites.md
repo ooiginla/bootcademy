@@ -45,9 +45,46 @@ Production infrastructure must also:
 - point the wildcard DNS record `*.bootcademy.com` to the Laravel application;
 - provision TLS for `*.bootcademy.com` and `bootcademy.com`;
 - preserve the incoming `Host` header through the reverse proxy;
+- forward conventional icon requests on wildcard tenant hosts to Laravel instead of serving
+  Bootcademy's static `public/favicon.ico` or `public/apple-touch-icon.png`;
 - reserve platform labels such as `www`, `app`, `api`, `admin` and `platform`.
 
 Laravel then serves academy sites at `https://{academy-subdomain}.bootcademy.com` while retaining strict academy-scoped queries.
+
+The wildcard tenant virtual host should bypass static-file resolution for the icon paths. For an
+Nginx deployment, add these locations to the `server` block whose `server_name` is
+`*.bootcademy.com` (leave the apex `bootcademy.com` block serving the platform icons normally):
+
+```nginx
+location = /favicon.ico {
+    try_files /__tenant_icon_must_be_resolved_by_laravel__ /index.php?$query_string;
+}
+
+location ~ ^/apple-touch-icon(?:-precomposed)?\.png$ {
+    try_files /__tenant_icon_must_be_resolved_by_laravel__ /index.php?$query_string;
+}
+```
+
+After changing `TENANT_DOMAIN` or deploying domain routes, clear Laravel's cached configuration and
+routes, then rebuild them as part of the normal deployment:
+
+```text
+php artisan optimize:clear
+php artisan config:cache
+php artisan route:cache
+```
+
+Verify one published academy end to end, replacing `{slug}` with its saved website subdomain:
+
+```text
+dig +short {slug}.bootcademy.com
+curl -I https://{slug}.bootcademy.com/
+curl -I https://{slug}.bootcademy.com/favicon.ico
+```
+
+The page response must contain that academy's `og:title`, `og:image` and icon links. Social networks
+cache previews independently; after a successful deployment, request a fresh scrape in the
+network's sharing debugger or share a one-time query-string URL to verify the new metadata.
 
 ## Content and privacy
 

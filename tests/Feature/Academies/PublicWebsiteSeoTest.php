@@ -12,6 +12,7 @@ use App\Models\Branch;
 use App\Models\Programme;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
@@ -70,6 +71,26 @@ class PublicWebsiteSeoTest extends TestCase
         $this->actingAs($owner)->withSession(['active_academy_id' => $academy->id])
             ->patch(route('academy.website.update'), ['subdomain' => 'override-academy', 'theme_key' => 'launch', 'is_published' => true, 'sections' => $sections])
             ->assertSessionHasErrors('sections.header.seo_description');
+    }
+
+    public function test_the_subdomain_serves_the_academy_logo_from_conventional_icon_paths(): void
+    {
+        Storage::fake('local');
+        [, $academy] = $this->site('lekki-stars', [
+            'name' => 'Lekki Stars Academy',
+            'logo_path' => 'academies/lekki-stars/logo.png',
+        ]);
+        Storage::disk('local')->put($academy->logo_path, 'academy logo');
+
+        foreach (['favicon.ico', 'apple-touch-icon.png', 'apple-touch-icon-precomposed.png'] as $path) {
+            $response = $this->get('https://lekki-stars.bootcademy.com/'.$path)
+                ->assertOk()
+                ->assertHeader('x-content-type-options', 'nosniff')
+                ->assertStreamedContent('academy logo');
+
+            $this->assertStringContainsString('public', (string) $response->headers->get('cache-control'));
+            $this->assertStringContainsString('max-age=3600', (string) $response->headers->get('cache-control'));
+        }
     }
 
     public function test_programme_pages_share_the_programme_and_private_pages_are_not_indexed(): void
