@@ -2,16 +2,15 @@
 
 namespace App\Http\Requests\Academies;
 
-use App\Academies\AcademyContext;
 use App\Academies\AcademyWebsiteDefaults;
-use App\Models\AcademyWebsite;
-use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
-class UpdateAcademyWebsiteRequest extends FormRequest
+class UpdateAcademyWebsiteRequest extends UpdateAcademyWebsiteSubdomainRequest
 {
     protected function prepareForValidation(): void
     {
+        parent::prepareForValidation();
+
         $sections = $this->input('sections');
         if (is_array($sections)) {
             foreach (AcademyWebsiteDefaults::definitions() as $sectionKey => $definition) {
@@ -32,29 +31,17 @@ class UpdateAcademyWebsiteRequest extends FormRequest
         }
 
         $this->merge([
-            'subdomain' => mb_strtolower(trim((string) $this->input('subdomain'))),
             'is_published' => $this->boolean('is_published'),
             'sections' => $sections,
         ]);
     }
 
-    public function authorize(): bool
-    {
-        return app(AcademyContext::class)->canManageAcademy();
-    }
-
     /** @return array<string, array<int, mixed>> */
     public function rules(): array
     {
-        $context = app(AcademyContext::class);
-        $websiteId = AcademyWebsite::query()->where('academy_id', $context->id())->value('id');
         $definitions = AcademyWebsiteDefaults::definitions();
         $rules = [
-            'subdomain' => [
-                'required', 'string', 'max:63', 'regex:/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/',
-                Rule::notIn(['www', 'app', 'api', 'admin', 'platform', 'mail', 'support', 'status']),
-                Rule::unique('academy_websites', 'subdomain')->ignore($websiteId),
-            ],
+            'subdomain' => ['sometimes', ...parent::rules()['subdomain']],
             'theme_key' => ['required', Rule::in(['launch'])],
             'is_published' => ['required', 'boolean'],
             'sections' => ['required', 'array:'.implode(',', array_keys($definitions))],
@@ -93,14 +80,5 @@ class UpdateAcademyWebsiteRequest extends FormRequest
         }
 
         return $rules;
-    }
-
-    /** @return array<string, string> */
-    public function messages(): array
-    {
-        return [
-            'subdomain.regex' => 'Use only lowercase letters, numbers and hyphens. The subdomain cannot start or end with a hyphen.',
-            'subdomain.not_in' => 'That subdomain is reserved by Bootcademy.',
-        ];
     }
 }

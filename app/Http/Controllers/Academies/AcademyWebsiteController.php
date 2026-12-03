@@ -7,6 +7,8 @@ use App\Academies\AcademyWebsiteDefaults;
 use App\Academies\Actions\UpdateAcademyWebsite;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Academies\UpdateAcademyWebsiteRequest;
+use App\Http\Requests\Academies\UpdateAcademyWebsiteSubdomainRequest;
+use App\Models\Academy;
 use App\Models\AcademyWebsite;
 use App\Support\AccessibleColor;
 use Illuminate\Http\RedirectResponse;
@@ -20,10 +22,7 @@ class AcademyWebsiteController extends Controller
     {
         $academy = $context->academy();
         Gate::authorize('manage', $academy);
-        $website = AcademyWebsite::query()->firstOrCreate(
-            ['academy_id' => $academy->id],
-            ['subdomain' => $academy->slug, 'theme_key' => 'launch', 'is_published' => true, 'sections' => []],
-        );
+        $website = $this->website($academy);
 
         return Inertia::render('academies/website', [
             'website' => [
@@ -58,14 +57,31 @@ class AcademyWebsiteController extends Controller
         UpdateAcademyWebsite $updateWebsite,
     ): RedirectResponse {
         $academy = $context->academy();
-        $website = AcademyWebsite::query()->firstOrCreate(
-            ['academy_id' => $academy->id],
-            ['subdomain' => $academy->slug, 'theme_key' => 'launch', 'is_published' => true, 'sections' => []],
-        );
-        $updateWebsite->handle($academy, $website, $request->user(), $request->validated(), $request);
+        $updateWebsite->handle($academy, $this->website($academy), $request->user(), $request->validated(), $request);
 
         Inertia::flash('toast', ['type' => 'success', 'message' => 'Public website settings saved.']);
 
         return back();
+    }
+
+    public function updateSubdomain(
+        UpdateAcademyWebsiteSubdomainRequest $request,
+        AcademyContext $context,
+        UpdateAcademyWebsite $updateWebsite,
+    ): RedirectResponse {
+        $academy = $context->academy();
+        $updateWebsite->handle($academy, $this->website($academy), $request->user(), $request->validated(), $request);
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => 'Website address saved.']);
+
+        return to_route('academy.website.edit');
+    }
+
+    private function website(Academy $academy): AcademyWebsite
+    {
+        return AcademyWebsite::query()->firstOrCreate(
+            ['academy_id' => $academy->id],
+            ['subdomain' => $academy->slug, 'theme_key' => 'launch', 'is_published' => true, 'sections' => []],
+        );
     }
 }

@@ -31,6 +31,7 @@ class ReviewApplication
         private readonly IssueApplicationInvoice $issueInvoice,
         private readonly IssuePlayerCycleFeeInvoice $issueCycleFeeInvoice,
         private readonly AuditLogger $audit,
+        private readonly BillProgrammeEnrollment $billing,
     ) {}
 
     /** @param array<string, mixed> $data */
@@ -42,15 +43,18 @@ class ReviewApplication
             $decision = (string) $data['decision'];
             $from = $application->status;
             $to = $this->nextStatus($from, $decision);
+            if ($application->pricing_snapshot !== null
+                && ((int) ($data['programme_id'] ?? $application->programme_id) !== (int) $application->programme_id
+                    || (int) ($data['branch_id'] ?? $application->branch_id) !== (int) $application->branch_id)) {
+                throw ValidationException::withMessages(['decision' => 'The programme and location must match the selected pricing.']);
+            }
 
             if ($decision === 'accept') {
                 $applicationFeeInvoice = $application->invoices()->where('purpose', 'application')->first();
                 if ($applicationFeeInvoice !== null && $applicationFeeInvoice->status !== AcademyInvoiceStatus::Paid) {
                     throw ValidationException::withMessages(['decision' => 'The application fee must be fully paid before this application can be accepted.']);
                 }
-                $programmeInvoice = $application->programme_cycle_id === null
-                    ? null
-                    : $this->issueInvoice->programmeFee($academy, $application, $actor, $request);
+                $programmeInvoice = $this->issueInvoice->programmeFee($academy, $application, $actor, $request);
                 $this->enrol($academy, $application, $actor, $data, $request);
                 $this->activateRollingInvoiceSchedule($programmeInvoice, $data['activation_on'] ?? today()->toDateString());
                 $to = ApplicationStatus::Enrolled;
@@ -61,9 +65,7 @@ class ReviewApplication
                 if ($applicationFeeInvoice !== null && $applicationFeeInvoice->status !== AcademyInvoiceStatus::Paid) {
                     throw ValidationException::withMessages(['decision' => 'The application fee must be fully paid before this application can be enrolled.']);
                 }
-                $programmeInvoice = $application->programme_cycle_id === null
-                    ? null
-                    : $this->issueInvoice->programmeFee($academy, $application, $actor, $request);
+                $programmeInvoice = $this->issueInvoice->programmeFee($academy, $application, $actor, $request);
                 $this->enrol($academy, $application, $actor, $data, $request);
                 $this->activateRollingInvoiceSchedule($programmeInvoice, $data['activation_on'] ?? today()->toDateString());
                 $to = ApplicationStatus::Enrolled;
@@ -107,7 +109,7 @@ class ReviewApplication
 
     private function activateRollingInvoiceSchedule(?AcademyInvoice $invoice, mixed $activationOn): void
     {
-        if ($invoice === null || $invoice->cycle->type !== AcademyCycleType::Rolling) {
+        if ($invoice === null || $invoice->billing_period_start !== null || $invoice->cycle?->type !== AcademyCycleType::Rolling) {
             return;
         }
         $activation = Carbon::parse((string) $activationOn)->startOfDay();
@@ -182,7 +184,7 @@ class ReviewApplication
                 'guardian_ids' => [], 'guardian_relationships' => [],
                 'new_guardian' => $newGuardian, 'custom_fields' => $application->custom_fields ?? [],
             ], $request);
-            $activation = Carbon::parse($data['activation_on'] ?? today()->toDateString())->startOfDay();
+            $activation = Carbon::parse($data['activation_on'] ?? now($academy->timezone)->toDateString())->startOfDay();
             $startsOn = $activation;
             $endsOn = null;
             if ($offering !== null) {
@@ -225,6 +227,9 @@ class ReviewApplication
                 ]);
             }
             $application->converted_player_id = $player->id;
+            if ($application->pricing_snapshot !== null) {
+                $this->billing->activate($application, $enrollment);
+            }
         } catch (Throwable $exception) {
             if ($guardianSignaturePath !== null) {
                 Storage::disk('local')->delete($guardianSignaturePath);

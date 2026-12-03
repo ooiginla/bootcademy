@@ -45,10 +45,13 @@ class ConfigurePublicApplicationFees
         return DB::transaction(function () use ($academy, $application, $paymentPlanId, $cycleFeeIds, $request): Application {
             $application = Application::query()->whereKey($application->id)->lockForUpdate()->firstOrFail();
             abort_unless($application->academy_id === $academy->id, 404);
-            $offering = $application->programmeCycle()->with('cycle')->firstOrFail();
-            abort_unless($offering->academy_id === $academy->id, 404);
+            $offering = $application->programmeCycle()->with('cycle')->first();
+            $hasCatalogue = $application->pricing_snapshot !== null;
+            abort_if($offering !== null && $offering->academy_id !== $academy->id, 404);
+            abort_if($offering === null && (! $hasCatalogue || $application->programme_cycle_id !== null), 404);
 
-            $availablePlans = $this->paymentPlans->forOffering($offering, $application->cohort_id);
+            $availablePlans = $offering !== null && ! $hasCatalogue
+                ? $this->paymentPlans->forOffering($offering, $application->cohort_id) : new Collection;
             $selectedPlan = $paymentPlanId === null ? null : $availablePlans->firstWhere('id', $paymentPlanId);
             if ($availablePlans->isNotEmpty() && $selectedPlan === null) {
                 throw ValidationException::withMessages([
@@ -99,7 +102,7 @@ class ConfigurePublicApplicationFees
 
             $application->programme_cycle_payment_plan_id = $selectedPlan?->id;
             $application->save();
-            if ($selectedPlan !== null && $activeProgrammeInvoice === null) {
+            if (($selectedPlan !== null || $hasCatalogue) && $activeProgrammeInvoice === null) {
                 $this->issueInvoice->programmeFee($academy, $application, null, $request);
             }
 
@@ -179,6 +182,9 @@ class ConfigurePublicApplicationFees
     public function eligibleCycleFees(Application $application): Collection
     {
         $offering = $application->programmeCycle;
+        if ($offering === null && $application->programme_cycle_id === null && $application->pricing_snapshot !== null) {
+            return new Collection;
+        }
         abort_if($offering === null || $offering->academy_id !== $application->academy_id, 404);
 
         return AcademyCycleFee::query()

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Academies\Actions\BillProgrammeEnrollment;
 use App\Academies\Actions\ConfigurePublicApplicationFees;
 use App\Academies\Actions\SaveApplication;
 use App\Academies\ApplicationIntakeAvailability;
@@ -46,20 +47,21 @@ class PublicApplicationController extends Controller
     ): RedirectResponse {
         $academy = $request->academyOrFail();
         $data = $request->validated();
-        $intake = $availability->query($academy)->with('programmeCycle')->whereKey($data['application_intake_id'])->firstOrFail();
-        $offering = $intake->programmeCycle;
+        $intake = empty($data['application_intake_id']) ? null : $availability->query($academy)
+            ->with('programmeCycle')->whereKey($data['application_intake_id'])->firstOrFail();
+        $offering = $intake?->programmeCycle;
         $duplicate = $academy->applications()->where('first_name', $data['first_name'])->where('last_name', $data['last_name'])
             ->where('email', $data['email'])->where('status', '!=', 'rejected')->first();
         if ($duplicate !== null) {
             throw ValidationException::withMessages(['email' => 'A matching active application already exists. Contact the academy if you need help.']);
         }
         $token = Str::random(64);
-        $data = Arr::except($data, ['consent_accepted', 'recaptcha_token']);
-        $data['programme_id'] = $offering->programme_id;
-        $data['programme_cycle_id'] = $offering->id;
-        $data['cohort_id'] = $intake->cohort_id;
-        $data['branch_id'] = $intake->branch_id ?? $data['preferred_branch_id'] ?? $offering->branch_id;
-        unset($data['preferred_branch_id']);
+        $data['programme_id'] = $offering->programme_id ?? (int) ($data['year_round_programme_id'] ?? 0);
+        $data['programme_cycle_id'] = $offering?->id;
+        $data['cohort_id'] = $intake?->cohort_id;
+        $data['branch_id'] = $intake->branch_id ?? $data['preferred_branch_id'] ?? ($offering->branch_id ?? null);
+        $data['pricing_snapshot'] = $request->programmePricingSnapshot;
+        $data = Arr::except($data, ['consent_accepted', 'recaptcha_token', 'preferred_branch_id', 'year_round_programme_id', 'pricing_option_id', 'pricing_period_id', 'pricing_plan_id', 'pricing_revision']);
         $data['source'] = 'website';
         $data['public_access_token_hash'] = hash('sha256', $token);
         $data['guardian_consent_at'] = $academy->collect_guardian_information ? now() : null;
@@ -96,18 +98,25 @@ class PublicApplicationController extends Controller
         PublicProgrammePaymentPlans $paymentPlans,
         ConfigurePublicApplicationFees $feeSelection,
         PaystackFeeCalculator $feeCalculator,
+        BillProgrammeEnrollment $billing,
     ): Response {
         [$website, $application] = $this->authorizedApplication($request, $subdomain, $reference);
-        $application->load(['programmeCycle.programme', 'programmeCycle.cycle', 'programmeCycle.branch', 'invoices']);
+        $application->load(['programme', 'branch', 'programmeCycle.cycle', 'programmeCycle.branch', 'invoices', 'billingEnrollment']);
         $offering = $application->programmeCycle;
         $applicationInvoice = $application->invoices->first(
             fn (AcademyInvoice $invoice): bool => $invoice->purpose === AcademyInvoicePurpose::Application
                 && $invoice->status->value !== 'void',
         );
         $academy = $website->academy;
-        $branch = $offering->getRelation('branch');
+        $branch = $offering?->getRelation('branch') ?? $application->branch;
         $baseUrl = $request->routeIs('public.tenant.*') ? '' : '/sites/'.$website->subdomain;
-        $availablePlans = $paymentPlans->forOffering($offering, $application->cohort_id);
+        $terms = $application->pricing_snapshot;
+        $availablePlans = $offering !== null && $terms === null ? $paymentPlans->forOffering($offering, $application->cohort_id) : collect();
+        $programmeInvoice = $terms === null ? null : ($plans->outstandingProgrammeInvoice($application)
+            ?? $application->invoices->where('purpose', AcademyInvoicePurpose::Programme)->sortByDesc('id')->first());
+        $showRenewal = $terms !== null && $billing->canRenew($application)
+            && $application->renewal_on->toDateString() <= now($academy->timezone)->toDateString()
+            && ($terms['renewal'] === 'manual' || $terms['renewal_plan'] === 'choose');
         $eligibleCycleFees = $feeSelection->eligibleCycleFees($application);
         $selectedCycleFeeIds = $application->invoices()
             ->whereNotNull('academy_cycle_fee_id')
@@ -123,11 +132,13 @@ class PublicApplicationController extends Controller
                 'token' => (string) $request->query('token'),
             ],
             'offering' => [
-                'programme_name' => $offering->programme->name,
-                'cycle_name' => $offering->cycle->name,
+                'programme_name' => $application->programme?->name,
+                'cycle_name' => $offering?->cycle->name ?? 'Year-round enrolment',
                 'branch_name' => $branch instanceof Branch ? $branch->name : 'All locations',
-                'currency' => $offering->currency,
-                'fee_name' => $offering->fee_name,
+                'currency' => $terms['currency'] ?? $offering->currency,
+                'fee_name' => $offering->fee_name ?? 'Programme fee',
+                'period_start' => $programmeInvoice?->billing_period_start?->toDateString(),
+                'period_end' => $programmeInvoice?->billing_period_end?->toDateString(),
             ],
             'application_due' => Money::fromMinor($applicationInvoice?->balanceMinor() ?? 0),
             // Fees already paid or adjusted cannot be changed, so the page shows what is owed as-is.
@@ -160,6 +171,13 @@ class PublicApplicationController extends Controller
                 'is_compulsory' => $fee->is_compulsory,
                 'is_selected' => $fee->is_compulsory || $selectedCycleFeeIds->contains($fee->id),
             ])->values(),
+            'renewal' => $showRenewal ? [
+                'date' => $application->renewal_on->toDateString(),
+                'price' => $terms['period']['amount'],
+                'currency' => $terms['currency'],
+                'period' => $terms['period']['label'],
+                'plans' => $terms['renewal_plan'] === 'choose' ? $terms['period']['plans'] : [],
+            ] : null,
             'payment_options' => $plans->options($website->academy, $application),
             'paystack_ready' => $academy->acceptsOnlinePayments(),
             'completion_url' => $this->completionUrl($request, $subdomain, $application, (string) $request->query('token')),
@@ -198,6 +216,17 @@ class PublicApplicationController extends Controller
             'reference' => $application->reference,
             'token' => (string) $request->input('token'),
         ]);
+    }
+
+    public function renew(Request $request, string $subdomain, string $reference, BillProgrammeEnrollment $billing): RedirectResponse
+    {
+        [, $application] = $this->authorizedApplication($request, $subdomain, $reference);
+        $data = $request->validate(['date' => ['required', 'date_format:Y-m-d'], 'plan' => ['nullable', 'uuid']]);
+        $billing->renew($application, ['date' => $data['date'], 'plan' => $data['plan'] ?? '']);
+
+        $route = $request->routeIs('public.tenant.*') ? 'public.tenant.application-fees' : 'public.academy.application-fees';
+
+        return redirect()->route($route, ['subdomain' => $subdomain, 'reference' => $reference, 'token' => (string) $request->input('token')]);
     }
 
     public function complete(Request $request, string $subdomain, string $reference): Response
@@ -311,7 +340,7 @@ class PublicApplicationController extends Controller
         $intent = OnlinePaymentIntent::query()->create([
             'academy_id' => $application->academy_id, 'application_id' => $application->id,
             'provider' => 'paystack', 'reference' => $referenceValue, 'selection_key' => $validated['selection'],
-            'status' => 'pending', 'currency' => $application->programmeCycle->currency,
+            'status' => 'pending', 'currency' => $application->pricing_snapshot['currency'] ?? $application->programmeCycle->currency,
             'base_amount_minor' => $base, 'surcharge_minor' => $surcharge,
             'platform_fee_minor' => $fees['platform_fee'], 'paystack_fee_estimate_minor' => $fees['paystack_fee'],
             'subaccount_code' => $subaccount,
@@ -377,7 +406,8 @@ class PublicApplicationController extends Controller
         $application = $website->academy->applications()->where('reference', $reference)->firstOrFail();
         $token = (string) ($request->query('token') ?: $request->input('token'));
         abort_unless($token !== '' && is_string($application->public_access_token_hash)
-            && hash_equals($application->public_access_token_hash, hash('sha256', $token)), 404);
+            && (hash_equals($application->public_access_token_hash, hash('sha256', $token))
+                || ($application->pricing_snapshot !== null && app(BillProgrammeEnrollment::class)->validAccessToken($application, $token))), 404);
 
         return [$website, $application];
     }

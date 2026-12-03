@@ -13,12 +13,21 @@ import {
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import PublicSiteShell from '@/components/public-site/public-site-shell';
+import {
+    emptyPricingSelection,
+    ProgrammePricingFields,
+    resolveProgrammePricing,
+} from '@/components/public-site/programme-pricing-fields';
 import { formatCurrency } from '@/lib/money';
 import type {
     PublicAcademy,
     PublicApplicationIntake,
     PublicSite,
 } from '@/types/public-site';
+import type {
+    ProgrammePricing,
+    YearRoundProgramme,
+} from '@/types/programme-pricing';
 
 type CustomField = {
     key: string;
@@ -68,6 +77,8 @@ export default function PublicApplication({
     site,
     base_url,
     intakes,
+    year_round_programmes = [],
+    default_programme_id,
     custom_fields,
     locations,
     countries,
@@ -75,30 +86,52 @@ export default function PublicApplication({
     academy: PublicAcademy;
     site: PublicSite;
     base_url: string;
-    intakes: PublicApplicationIntake[];
+    intakes: (PublicApplicationIntake & {
+        programme_pricing?: ProgrammePricing | null;
+    })[];
+    year_round_programmes?: YearRoundProgramme[];
+    default_programme_id?: number | null;
     custom_fields: CustomField[];
     locations: Array<{ id: number; name: string }>;
     countries: string[];
 }) {
-    const [programmeId, setProgrammeId] = useState('');
+    const [programmeId, setProgrammeId] = useState(
+        intakes.some(
+            (intake) => intake.programme_id === default_programme_id,
+        ) ||
+            year_round_programmes.some(
+                (programme) => programme.id === default_programme_id,
+            )
+            ? String(default_programme_id)
+            : '',
+    );
     const [cycleId, setCycleId] = useState('');
     const [cohortId, setCohortId] = useState('');
     const [locationId, setLocationId] = useState('');
     const [intakeId, setIntakeId] = useState('');
     const [paymentPlanId, setPaymentPlanId] = useState('');
+    const [pricingSelection, setPricingSelection] = useState(
+        emptyPricingSelection,
+    );
     const { errors } = usePage<{ errors: Record<string, string> }>().props;
     const recaptcha = useRecaptchaToken('apply');
     const programmes = useMemo(
         () =>
             Array.from(
-                new Map(
-                    intakes.map((intake) => [
+                new Map([
+                    ...intakes.map((intake): [number, string] => [
                         intake.programme_id,
                         intake.programme_name ?? 'Programme',
                     ]),
-                ),
+                    ...year_round_programmes.map(
+                        (programme): [number, string] => [
+                            programme.id,
+                            programme.name,
+                        ],
+                    ),
+                ]),
             ),
-        [intakes],
+        [intakes, year_round_programmes],
     );
     const programmeIntakes = intakes.filter(
         (intake) => String(intake.programme_id) === programmeId,
@@ -162,6 +195,29 @@ export default function PublicApplication({
     const selectedPaymentPlan = selectedIntake?.payment_plans.find(
         (plan) => String(plan.id) === paymentPlanId,
     );
+    const yearRoundProgramme = year_round_programmes.find(
+        (programme) => String(programme.id) === programmeId,
+    );
+    const isYearRound =
+        !!yearRoundProgramme &&
+        (cycles.length === 0 || cycleId === 'year-round');
+    const pricing = isYearRound
+        ? yearRoundProgramme.programme_pricing
+        : selectedIntake?.programme_pricing;
+    const pricingCurrency =
+        (isYearRound
+            ? yearRoundProgramme.currency
+            : selectedIntake?.currency) ?? academy.currency;
+    const catalogueSelection =
+        pricing && resolveProgrammePricing(pricing, pricingSelection);
+    const canSubmit = isYearRound
+        ? !!catalogueSelection?.plan &&
+          (yearRoundProgramme.locations.length === 0 || !!locationId)
+        : !!selectedIntake &&
+          (pricing
+              ? !!catalogueSelection?.plan
+              : selectedIntake.payment_plans.length === 0 ||
+                !!selectedPaymentPlan);
     const guardianSingular = academy.guardian_singular ?? 'Guardian';
     const collectGuardianInformation =
         academy.collect_guardian_information ?? true;
@@ -183,8 +239,7 @@ export default function PublicApplication({
                             Apply to {academy.name}
                         </h1>
                         <p className="mt-6 max-w-2xl text-lg leading-8 text-white/65">
-                            Select a programme, cycle, cohort and location,
-                            review the applicable fees and payment arrangements,
+                            Choose a programme and review its options and fees,
                             then provide the applicant details
                             {collectGuardianInformation
                                 ? ` and ${guardianSingular.toLowerCase()} information`
@@ -210,7 +265,7 @@ export default function PublicApplication({
                             </div>
                         )}
 
-                        {intakes.length === 0 ? (
+                        {programmes.length === 0 ? (
                             <section className="mx-auto max-w-3xl rounded-3xl border border-amber-200 bg-amber-50 p-8 text-center shadow-sm">
                                 <FileText className="mx-auto size-10 text-amber-600" />
                                 <h2 className="mt-4 text-2xl font-black text-slate-950">
@@ -240,8 +295,7 @@ export default function PublicApplication({
                                                     Step 1
                                                 </p>
                                                 <h2 className="text-xl font-black">
-                                                    Programme, cycle, cohort and
-                                                    location
+                                                    Programme and options
                                                 </h2>
                                             </div>
                                         </div>
@@ -265,6 +319,9 @@ export default function PublicApplication({
                                                         setLocationId('');
                                                         setIntakeId('');
                                                         setPaymentPlanId('');
+                                                        setPricingSelection(
+                                                            emptyPricingSelection,
+                                                        );
                                                     }}
                                                     className={inputClass}
                                                 >
@@ -283,147 +340,262 @@ export default function PublicApplication({
                                                     )}
                                                 </select>
                                             </Field>
-                                            <Field
-                                                label="Cycle"
-                                                name="cycle_id"
-                                                required
-                                            >
-                                                <select
+                                            {(!isYearRound ||
+                                                cycles.length > 0) && (
+                                                <Field
+                                                    label="Cycle"
                                                     name="cycle_id"
-                                                    aria-label="Cycle"
                                                     required
-                                                    value={cycleId}
-                                                    disabled={!programmeId}
-                                                    onChange={(event) => {
-                                                        setCycleId(
-                                                            event.target.value,
-                                                        );
-                                                        setCohortId('');
-                                                        setLocationId('');
-                                                        setIntakeId('');
-                                                        setPaymentPlanId('');
-                                                    }}
-                                                    className={inputClass}
                                                 >
-                                                    <option value="">
-                                                        {programmeId
-                                                            ? 'Select a cycle'
-                                                            : 'Choose a programme first'}
-                                                    </option>
-                                                    {cycles.map(
-                                                        ([id, name]) => (
-                                                            <option
-                                                                key={id}
-                                                                value={id}
-                                                            >
-                                                                {name}
+                                                    <select
+                                                        name="cycle_id"
+                                                        aria-label="Cycle"
+                                                        required
+                                                        value={cycleId}
+                                                        disabled={!programmeId}
+                                                        onChange={(event) => {
+                                                            setCycleId(
+                                                                event.target
+                                                                    .value,
+                                                            );
+                                                            setCohortId('');
+                                                            setLocationId('');
+                                                            setIntakeId('');
+                                                            setPaymentPlanId(
+                                                                '',
+                                                            );
+                                                            setPricingSelection(
+                                                                emptyPricingSelection,
+                                                            );
+                                                        }}
+                                                        className={inputClass}
+                                                    >
+                                                        <option value="">
+                                                            {programmeId
+                                                                ? 'Select a cycle'
+                                                                : 'Choose a programme first'}
+                                                        </option>
+                                                        {yearRoundProgramme && (
+                                                            <option value="year-round">
+                                                                Year-round
+                                                                enrolment
                                                             </option>
-                                                        ),
-                                                    )}
-                                                </select>
-                                            </Field>
-                                            <Field
-                                                label="Cohort"
-                                                name="cohort_id"
-                                                required
-                                            >
-                                                <select
-                                                    name="cohort_id"
-                                                    aria-label="Cohort"
-                                                    required
-                                                    value={cohortId}
-                                                    disabled={!cycleId}
-                                                    onChange={(event) => {
-                                                        setCohortId(
-                                                            event.target.value,
-                                                        );
-                                                        setLocationId('');
-                                                        setIntakeId('');
-                                                        setPaymentPlanId('');
-                                                    }}
-                                                    className={inputClass}
-                                                >
-                                                    <option value="">
-                                                        {cycleId
-                                                            ? 'Select a cohort'
-                                                            : 'Choose a cycle first'}
-                                                    </option>
-                                                    {cohorts.map(
-                                                        ([id, name]) => (
-                                                            <option
-                                                                key={id}
-                                                                value={id ?? ''}
-                                                            >
-                                                                {name}
+                                                        )}
+                                                        {cycles.map(
+                                                            ([id, name]) => (
+                                                                <option
+                                                                    key={id}
+                                                                    value={id}
+                                                                >
+                                                                    {name}
+                                                                </option>
+                                                            ),
+                                                        )}
+                                                    </select>
+                                                </Field>
+                                            )}
+                                            {!isYearRound && (
+                                                <>
+                                                    <Field
+                                                        label="Cohort"
+                                                        name="cohort_id"
+                                                        required
+                                                    >
+                                                        <select
+                                                            name="cohort_id"
+                                                            aria-label="Cohort"
+                                                            required
+                                                            value={cohortId}
+                                                            disabled={!cycleId}
+                                                            onChange={(
+                                                                event,
+                                                            ) => {
+                                                                setCohortId(
+                                                                    event.target
+                                                                        .value,
+                                                                );
+                                                                setLocationId(
+                                                                    '',
+                                                                );
+                                                                setIntakeId('');
+                                                                setPaymentPlanId(
+                                                                    '',
+                                                                );
+                                                                setPricingSelection(
+                                                                    emptyPricingSelection,
+                                                                );
+                                                            }}
+                                                            className={
+                                                                inputClass
+                                                            }
+                                                        >
+                                                            <option value="">
+                                                                {cycleId
+                                                                    ? 'Select a cohort'
+                                                                    : 'Choose a cycle first'}
                                                             </option>
-                                                        ),
-                                                    )}
-                                                </select>
-                                            </Field>
-                                            <Field
-                                                label="Location"
-                                                name="location_id"
-                                                required
-                                            >
-                                                <select
-                                                    name="location_id"
-                                                    aria-label="Location"
-                                                    required
-                                                    value={locationId}
-                                                    disabled={!cohortId}
-                                                    onChange={(event) => {
-                                                        const value =
-                                                            event.target.value;
-                                                        setLocationId(value);
-                                                        const intake =
-                                                            locationOptions.find(
-                                                                (option) =>
-                                                                    option.id ===
+                                                            {cohorts.map(
+                                                                ([
+                                                                    id,
+                                                                    name,
+                                                                ]) => (
+                                                                    <option
+                                                                        key={id}
+                                                                        value={
+                                                                            id ??
+                                                                            ''
+                                                                        }
+                                                                    >
+                                                                        {name}
+                                                                    </option>
+                                                                ),
+                                                            )}
+                                                        </select>
+                                                    </Field>
+                                                    <Field
+                                                        label="Location"
+                                                        name="location_id"
+                                                        required
+                                                    >
+                                                        <select
+                                                            name="location_id"
+                                                            aria-label="Location"
+                                                            required
+                                                            value={locationId}
+                                                            disabled={!cohortId}
+                                                            onChange={(
+                                                                event,
+                                                            ) => {
+                                                                const value =
+                                                                    event.target
+                                                                        .value;
+                                                                setLocationId(
                                                                     value,
-                                                            )?.intake;
-                                                        setIntakeId(
-                                                            String(
-                                                                intake?.id ??
-                                                                    '',
-                                                            ),
-                                                        );
-                                                        const defaultPlan =
-                                                            intake?.payment_plans.find(
-                                                                (plan) =>
-                                                                    plan.is_default,
-                                                            ) ??
-                                                            intake
-                                                                ?.payment_plans[0];
-                                                        setPaymentPlanId(
-                                                            String(
-                                                                defaultPlan?.id ??
-                                                                    '',
-                                                            ),
-                                                        );
-                                                    }}
-                                                    className={inputClass}
-                                                >
-                                                    <option value="">
-                                                        {cohortId
-                                                            ? 'Select a location'
-                                                            : 'Choose a cohort first'}
-                                                    </option>
-                                                    {locationOptions.map(
-                                                        (location) => (
-                                                            <option
-                                                                key={
-                                                                    location.id
-                                                                }
-                                                                value={
-                                                                    location.id
-                                                                }
-                                                            >
-                                                                {location.name}
+                                                                );
+                                                                setPricingSelection(
+                                                                    emptyPricingSelection,
+                                                                );
+                                                                const intake =
+                                                                    locationOptions.find(
+                                                                        (
+                                                                            option,
+                                                                        ) =>
+                                                                            option.id ===
+                                                                            value,
+                                                                    )?.intake;
+                                                                setIntakeId(
+                                                                    String(
+                                                                        intake?.id ??
+                                                                            '',
+                                                                    ),
+                                                                );
+                                                                const defaultPlan =
+                                                                    intake?.payment_plans.find(
+                                                                        (
+                                                                            plan,
+                                                                        ) =>
+                                                                            plan.is_default,
+                                                                    ) ??
+                                                                    intake
+                                                                        ?.payment_plans[0];
+                                                                setPaymentPlanId(
+                                                                    String(
+                                                                        defaultPlan?.id ??
+                                                                            '',
+                                                                    ),
+                                                                );
+                                                            }}
+                                                            className={
+                                                                inputClass
+                                                            }
+                                                        >
+                                                            <option value="">
+                                                                {cohortId
+                                                                    ? 'Select a location'
+                                                                    : 'Choose a cohort first'}
                                                             </option>
-                                                        ),
-                                                    )}
-                                                </select>
-                                            </Field>
+                                                            {locationOptions.map(
+                                                                (location) => (
+                                                                    <option
+                                                                        key={
+                                                                            location.id
+                                                                        }
+                                                                        value={
+                                                                            location.id
+                                                                        }
+                                                                    >
+                                                                        {
+                                                                            location.name
+                                                                        }
+                                                                    </option>
+                                                                ),
+                                                            )}
+                                                        </select>
+                                                    </Field>
+                                                </>
+                                            )}
+                                            {isYearRound &&
+                                                yearRoundProgramme.locations
+                                                    .length > 0 && (
+                                                    <Field
+                                                        label="Location"
+                                                        name="location_id"
+                                                        required
+                                                    >
+                                                        <select
+                                                            value={locationId}
+                                                            onChange={(event) =>
+                                                                setLocationId(
+                                                                    event.target
+                                                                        .value,
+                                                                )
+                                                            }
+                                                            required
+                                                            className={
+                                                                inputClass
+                                                            }
+                                                        >
+                                                            <option value="">
+                                                                Select a
+                                                                location
+                                                            </option>
+                                                            {yearRoundProgramme.locations.map(
+                                                                (location) => (
+                                                                    <option
+                                                                        key={
+                                                                            location.id
+                                                                        }
+                                                                        value={
+                                                                            location.id
+                                                                        }
+                                                                    >
+                                                                        {
+                                                                            location.name
+                                                                        }
+                                                                    </option>
+                                                                ),
+                                                            )}
+                                                        </select>
+                                                    </Field>
+                                                )}
+                                            {isYearRound && (
+                                                <input
+                                                    type="hidden"
+                                                    name="year_round_programme_id"
+                                                    value={programmeId}
+                                                />
+                                            )}
+                                            {pricing && (
+                                                <ProgrammePricingFields
+                                                    pricing={pricing}
+                                                    selection={pricingSelection}
+                                                    onChange={
+                                                        setPricingSelection
+                                                    }
+                                                    currency={pricingCurrency}
+                                                    inputClass={inputClass}
+                                                />
+                                            )}
                                             <input
                                                 type="hidden"
                                                 name="application_intake_id"
@@ -765,12 +937,7 @@ export default function PublicApplication({
 
                                     <button
                                         type="submit"
-                                        disabled={
-                                            !selectedIntake ||
-                                            (selectedIntake.payment_plans
-                                                .length > 0 &&
-                                                !selectedPaymentPlan)
-                                        }
+                                        disabled={!canSubmit}
                                         className="flex w-full items-center justify-between rounded-full bg-[var(--site-primary)] px-6 py-4 text-sm font-black text-[var(--site-primary-fg)] shadow-lg disabled:cursor-not-allowed disabled:opacity-45"
                                     >
                                         Preview application & fees
@@ -786,7 +953,99 @@ export default function PublicApplication({
                                                 Application summary
                                             </h2>
                                         </div>
-                                        {selectedIntake ? (
+                                        {pricing && catalogueSelection ? (
+                                            <div className="mt-5 space-y-3 text-sm">
+                                                <p className="font-bold">
+                                                    {
+                                                        programmes.find(
+                                                            ([id]) =>
+                                                                String(id) ===
+                                                                programmeId,
+                                                        )?.[1]
+                                                    }
+                                                </p>
+                                                <p className="text-xs text-white/65">
+                                                    {catalogueSelection.option?.path.join(
+                                                        ' · ',
+                                                    )}
+                                                </p>
+                                                {selectedIntake &&
+                                                    Number(
+                                                        selectedIntake.application_fee,
+                                                    ) > 0 && (
+                                                        <p>
+                                                            Application fee ·{' '}
+                                                            {formatCurrency(
+                                                                pricingCurrency,
+                                                                selectedIntake.application_fee,
+                                                            )}
+                                                        </p>
+                                                    )}
+                                                {catalogueSelection.period && (
+                                                    <p>
+                                                        {
+                                                            catalogueSelection
+                                                                .period.label
+                                                        }{' '}
+                                                        ·{' '}
+                                                        {formatCurrency(
+                                                            pricingCurrency,
+                                                            catalogueSelection
+                                                                .period.amount,
+                                                        )}
+                                                    </p>
+                                                )}
+                                                {catalogueSelection.plan && (
+                                                    <>
+                                                        <p className="font-bold">
+                                                            {
+                                                                catalogueSelection
+                                                                    .plan.name
+                                                            }
+                                                        </p>
+                                                        <ul className="space-y-1 text-white/65">
+                                                            {catalogueSelection.plan.installments.map(
+                                                                (
+                                                                    row,
+                                                                    index,
+                                                                ) => (
+                                                                    <li
+                                                                        key={
+                                                                            index
+                                                                        }
+                                                                    >
+                                                                        {formatCurrency(
+                                                                            pricingCurrency,
+                                                                            row.amount,
+                                                                        )}{' '}
+                                                                        ·{' '}
+                                                                        {Number(
+                                                                            row.due_days,
+                                                                        ) === 0
+                                                                            ? 'At the start of the billing period'
+                                                                            : `${row.due_days} days after the billing period starts`}
+                                                                    </li>
+                                                                ),
+                                                            )}
+                                                        </ul>
+                                                    </>
+                                                )}
+                                                {Number(
+                                                    catalogueSelection.period
+                                                        ?.months ?? 0,
+                                                ) > 0 && (
+                                                    <p className="text-white/65">
+                                                        {pricing.renewal_plan ===
+                                                        'choose'
+                                                            ? 'We’ll ask you to select a payment plan before issuing the next invoice.'
+                                                            : pricing.renewal ===
+                                                                'manual'
+                                                              ? 'You can choose whether to renew when this billing period ends.'
+                                                              : 'We’ll issue the next invoice using the same payment plan when this billing period ends, while your enrolment is eligible.'}
+                                                    </p>
+                                                )}
+                                            </div>
+                                        ) : selectedIntake ? (
                                             <div className="mt-6">
                                                 <p className="text-sm font-bold">
                                                     {

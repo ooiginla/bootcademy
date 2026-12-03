@@ -31,6 +31,7 @@ use App\Http\Controllers\Academies\PlayerController;
 use App\Http\Controllers\Academies\PlayerImportController;
 use App\Http\Controllers\Academies\ProgrammeController;
 use App\Http\Controllers\Academies\ProgrammeCyclePaymentPlanController;
+use App\Http\Controllers\Academies\ProgrammePricingController;
 use App\Http\Controllers\Academies\ReferralController;
 use App\Http\Controllers\Academies\ReviewController;
 use App\Http\Controllers\Academies\ScholarshipController;
@@ -92,6 +93,7 @@ Route::prefix('sites/{subdomain}')->group(function (): void {
     Route::post('apply', [PublicApplicationController::class, 'store'])->middleware('throttle:10,1')->name('public.academy.application.store');
     Route::get('applications/{reference}/fees', [PublicApplicationController::class, 'fees'])->name('public.academy.application-fees');
     Route::post('applications/{reference}/fees', [PublicApplicationController::class, 'configureFees'])->middleware('throttle:20,1')->name('public.academy.application-fees.configure');
+    Route::post('applications/{reference}/renewal', [PublicApplicationController::class, 'renew'])->middleware('throttle:10,1')->name('public.academy.application-renewal');
     Route::get('applications/{reference}/complete', [PublicApplicationController::class, 'complete'])->name('public.academy.application-complete');
     Route::post('applications/{reference}/payments', [PublicApplicationController::class, 'initialize'])->middleware('throttle:10,1')->name('public.academy.payment-initialize');
     Route::post('applications/{reference}/payments/{intent}/verify', [PublicApplicationController::class, 'verify'])->middleware('throttle:30,1')->name('public.academy.payment-verify');
@@ -120,6 +122,7 @@ if ($tenantDomain = config('branding.tenant_domain')) {
         Route::post('apply', [PublicApplicationController::class, 'store'])->middleware('throttle:10,1')->name('application.store');
         Route::get('applications/{reference}/fees', [PublicApplicationController::class, 'fees'])->name('application-fees');
         Route::post('applications/{reference}/fees', [PublicApplicationController::class, 'configureFees'])->middleware('throttle:20,1')->name('application-fees.configure');
+        Route::post('applications/{reference}/renewal', [PublicApplicationController::class, 'renew'])->middleware('throttle:10,1')->name('application-renewal');
         Route::get('applications/{reference}/complete', [PublicApplicationController::class, 'complete'])->name('application-complete');
         Route::post('applications/{reference}/payments', [PublicApplicationController::class, 'initialize'])->middleware('throttle:10,1')->name('payment-initialize');
         Route::post('applications/{reference}/payments/{intent}/verify', [PublicApplicationController::class, 'verify'])->middleware('throttle:30,1')->name('payment-verify');
@@ -186,6 +189,7 @@ Route::middleware([
         Route::post('app/programmes/{programme}/enrollments/reenroll', [ProgrammeController::class, 'reenrollMembers'])->name('academy.programmes.enrollments.reenroll');
         Route::patch('app/programmes/{programme}', [ProgrammeController::class, 'update'])->name('academy.programmes.update');
         Route::delete('app/programmes/{programme}', [ProgrammeController::class, 'destroy'])->name('academy.programmes.destroy');
+        Route::put('app/programmes/{programme}/pricing', [ProgrammePricingController::class, 'update'])->name('academy.programmes.pricing.update');
         Route::get('app/programmes/{programme}/image', [ProgrammeController::class, 'image'])->name('academy.programmes.image');
         Route::post('app/programmes/{programme}/image', [ProgrammeController::class, 'updateImage'])->name('academy.programmes.image.update');
         Route::delete('app/programmes/{programme}/image', [ProgrammeController::class, 'destroyImage'])->name('academy.programmes.image.destroy');
@@ -355,6 +359,8 @@ Route::middleware([
             ->name('academy.website.edit');
         Route::patch('app/settings/website', [AcademyWebsiteController::class, 'update'])
             ->name('academy.website.update');
+        Route::patch('app/settings/website/subdomain', [AcademyWebsiteController::class, 'updateSubdomain'])
+            ->name('academy.website.subdomain.update');
         Route::get('app/resources', [AcademyResourceController::class, 'index'])
             ->name('academy.resources.index');
         Route::post('app/resources', [AcademyResourceController::class, 'store'])

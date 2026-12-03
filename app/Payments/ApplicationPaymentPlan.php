@@ -23,7 +23,9 @@ class ApplicationPaymentPlan
             ->with(['installments', 'cycleFee'])
             ->get();
         $applicationInvoice = $invoices->firstWhere('purpose', AcademyInvoicePurpose::Application);
-        $programmeInvoice = $invoices->firstWhere('purpose', AcademyInvoicePurpose::Programme);
+        $programmeInvoice = $application->pricing_snapshot !== null
+            ? $this->outstandingProgrammeInvoice($application)
+            : $invoices->firstWhere('purpose', AcademyInvoicePurpose::Programme);
         $cycleFeeInvoices = $invoices->whereNotNull('academy_cycle_fee_id')->values();
         $applicationBalance = $applicationInvoice?->balanceMinor() ?? 0;
         $programmeInstallment = $programmeInvoice?->installments->sortBy('sequence')->first(
@@ -54,8 +56,10 @@ class ApplicationPaymentPlan
 
         return [$this->option(
             $academy,
-            $application->programmeCycle->currency,
-            'initial',
+            $application->pricing_snapshot['currency'] ?? $application->programmeCycle->currency,
+            $application->pricing_snapshot !== null && $programmeInstallment !== null
+                ? 'bill:'.$programmeInvoice->id.':'.$programmeInstallment->sequence
+                : 'initial',
             implode(' + ', $labelParts),
             $base,
             $applicationBalance,
@@ -72,6 +76,14 @@ class ApplicationPaymentPlan
         )];
     }
 
+    public function outstandingProgrammeInvoice(Application $application): ?AcademyInvoice
+    {
+        return $application->invoices()->where('purpose', AcademyInvoicePurpose::Programme->value)
+            ->whereIn('status', [AcademyInvoiceStatus::Issued->value, AcademyInvoiceStatus::PartiallyPaid->value, AcademyInvoiceStatus::PartiallyWrittenOff->value])
+            ->with('installments')->oldest('id')->get()->first(fn (AcademyInvoice $invoice): bool => $invoice->installments
+            ->contains(fn (AcademyInvoiceInstallment $installment): bool => $this->personalInstallmentBalance($installment) > 0));
+    }
+
     /** @return list<array{invoice_id:int, installment_id:int, amount_minor:int, label:string}> */
     public function allocations(Academy $academy, Application $application, string $selectionKey): array
     {
@@ -84,7 +96,9 @@ class ApplicationPaymentPlan
             ->with('installments')
             ->get();
         $applicationInvoice = $invoices->firstWhere('purpose', AcademyInvoicePurpose::Application);
-        $programmeInvoice = $invoices->firstWhere('purpose', AcademyInvoicePurpose::Programme);
+        $programmeInvoice = $application->pricing_snapshot !== null
+            ? $this->outstandingProgrammeInvoice($application)
+            : $invoices->firstWhere('purpose', AcademyInvoicePurpose::Programme);
         $allocations = [];
         $applicationBalance = $applicationInvoice?->balanceMinor() ?? 0;
         if ($applicationBalance > 0) {
@@ -94,6 +108,11 @@ class ApplicationPaymentPlan
         $programmeInstallment = $programmeInvoice?->installments->sortBy('sequence')->first(
             fn ($installment): bool => $this->personalInstallmentBalance($installment) > 0,
         );
+        if ($application->pricing_snapshot !== null && ($programmeInstallment !== null
+            ? 'bill:'.$programmeInvoice->id.':'.$programmeInstallment->sequence !== $selectionKey
+            : $selectionKey !== 'initial')) {
+            throw ValidationException::withMessages(['selection' => 'This payment option is no longer available. Refresh and try again.']);
+        }
         if ($programmeInvoice !== null && $programmeInstallment !== null) {
             $balance = $this->personalInstallmentBalance($programmeInstallment);
             $allocations[] = [

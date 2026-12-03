@@ -69,6 +69,7 @@ export type PublicProgramme = {
 };
 
 export type PublicOffering = {
+    uses_programme_pricing?: boolean;
     id: number;
     cycle_id: number;
     cycle_name: string;

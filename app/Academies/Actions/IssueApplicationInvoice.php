@@ -16,7 +16,7 @@ use Illuminate\Support\Str;
 
 class IssueApplicationInvoice
 {
-    public function __construct(private readonly AuditLogger $audit) {}
+    public function __construct(private readonly AuditLogger $audit, private readonly BillProgrammeEnrollment $billing) {}
 
     public function applicationFee(Academy $academy, Application $application, ?User $actor, Request $request): ?AcademyInvoice
     {
@@ -32,6 +32,9 @@ class IssueApplicationInvoice
 
     public function programmeFee(Academy $academy, Application $application, ?User $actor, Request $request): ?AcademyInvoice
     {
+        if ($application->pricing_snapshot !== null) {
+            return $this->billing->initial($application, $actor, $request);
+        }
         $offering = $application->programmeCycle()->with(['cycle', 'programme', 'feeItems', 'installments'])->first();
         if ($offering === null) {
             return null;

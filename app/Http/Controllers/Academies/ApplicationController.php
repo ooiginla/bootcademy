@@ -73,7 +73,8 @@ class ApplicationController extends Controller
                     'programme_id' => $application->programme_id, 'programme_name' => $application->programme?->name,
                     'programme_cycle_id' => $application->programme_cycle_id,
                     'cycle_id' => $application->programmeCycle?->academy_cycle_id,
-                    'cycle_name' => $application->programmeCycle?->cycle->name,
+                    'cycle_name' => $application->programmeCycle?->cycle->name ?? ($application->pricing_snapshot !== null ? 'Year-round enrolment' : null),
+                    'pricing_summary' => $this->pricingSummary($application),
                     'cohort_id' => $application->cohort_id, 'cohort_name' => $application->cohort?->name,
                     'branch_id' => $application->branch_id, 'branch_name' => $application->branch?->name,
                     'custom_fields' => $application->custom_fields ?? [], 'status' => $application->status->value,
@@ -82,11 +83,11 @@ class ApplicationController extends Controller
                         'id' => $invoice->id, 'number' => $invoice->number, 'fee_name' => $invoice->fee_name,
                         'purpose' => $invoice->purpose->value,
                         'status' => $invoice->status->value, 'currency' => $invoice->currency,
-                        'cycle_type' => $invoice->cycle->type->value,
-                        'cycle_starts_on' => $invoice->cycle->starts_on?->toDateString(),
-                        'cycle_ends_on' => $invoice->cycle->ends_on?->toDateString(),
-                        'cycle_duration' => $invoice->cycle->duration_value,
-                        'cycle_duration_unit' => $invoice->cycle->duration_unit?->value,
+                        'cycle_type' => $invoice->billing_period_start !== null ? 'fixed' : ($invoice->cycle?->type->value ?? 'fixed'),
+                        'cycle_starts_on' => $invoice->billing_period_start?->toDateString() ?? $invoice->cycle?->starts_on?->toDateString(),
+                        'cycle_ends_on' => $invoice->billing_period_end?->toDateString() ?? $invoice->cycle?->ends_on?->toDateString(),
+                        'cycle_duration' => $invoice->cycle?->duration_value,
+                        'cycle_duration_unit' => $invoice->cycle?->duration_unit?->value,
                         'total' => Money::fromMinor($invoice->total_minor),
                         'paid' => Money::fromMinor($invoice->paid_minor),
                         'balance' => Money::fromMinor($invoice->balanceMinor()),
@@ -224,6 +225,17 @@ class ApplicationController extends Controller
         return back();
     }
 
+    private function pricingSummary(Application $application): ?string
+    {
+        $terms = $application->pricing_snapshot;
+        if ($terms === null) {
+            return null;
+        }
+        $plan = array_find($terms['period']['plans'], fn (array $entry): bool => $entry['id'] === $terms['plan_id']);
+
+        return implode(' · ', [...$terms['path'], $terms['period']['label'], Money::format($terms['currency'], $terms['period']['amount']), $plan['name']]);
+    }
+
     /** @return array<string, mixed> */
     private function applicationDetails(Application $application): array
     {
@@ -248,7 +260,8 @@ class ApplicationController extends Controller
             'programme_id' => $application->programme_id, 'programme_name' => $application->programme?->name,
             'programme_cycle_id' => $application->programme_cycle_id,
             'cycle_id' => $application->programmeCycle?->academy_cycle_id,
-            'cycle_name' => $application->programmeCycle?->cycle->name,
+            'cycle_name' => $application->programmeCycle?->cycle->name ?? ($application->pricing_snapshot !== null ? 'Year-round enrolment' : null),
+            'pricing_summary' => $this->pricingSummary($application),
             'cohort_id' => $application->cohort_id, 'cohort_name' => $application->cohort?->name,
             'branch_id' => $application->branch_id, 'branch_name' => $application->branch?->name,
             'custom_fields' => $application->custom_fields ?? [], 'status' => $application->status->value,
@@ -257,11 +270,11 @@ class ApplicationController extends Controller
                 'id' => $invoice->id, 'number' => $invoice->number, 'fee_name' => $invoice->fee_name,
                 'purpose' => $invoice->purpose->value,
                 'status' => $invoice->status->value, 'currency' => $invoice->currency,
-                'cycle_type' => $invoice->cycle->type->value,
-                'cycle_starts_on' => $invoice->cycle->starts_on?->toDateString(),
-                'cycle_ends_on' => $invoice->cycle->ends_on?->toDateString(),
-                'cycle_duration' => $invoice->cycle->duration_value,
-                'cycle_duration_unit' => $invoice->cycle->duration_unit?->value,
+                'cycle_type' => $invoice->billing_period_start !== null ? 'fixed' : ($invoice->cycle?->type->value ?? 'fixed'),
+                'cycle_starts_on' => $invoice->billing_period_start?->toDateString() ?? $invoice->cycle?->starts_on?->toDateString(),
+                'cycle_ends_on' => $invoice->billing_period_end?->toDateString() ?? $invoice->cycle?->ends_on?->toDateString(),
+                'cycle_duration' => $invoice->cycle?->duration_value,
+                'cycle_duration_unit' => $invoice->cycle?->duration_unit?->value,
                 'total' => Money::fromMinor($invoice->total_minor),
                 'paid' => Money::fromMinor($invoice->paid_minor), 'balance' => Money::fromMinor($invoice->balanceMinor()),
                 'items' => $invoice->items->map(fn ($item): array => [

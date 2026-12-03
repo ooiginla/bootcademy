@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Public;
 
 use App\Academies\ApplicationIntakeAvailability;
+use App\Academies\ProgrammePricing;
 use App\Academies\PublicProgrammePaymentPlans;
 use App\Enums\CustomFieldType;
 use App\Models\Academy;
@@ -13,10 +14,14 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\File;
+use Illuminate\Validation\ValidationException;
 use Illuminate\Validation\Validator;
 
 class StorePublicApplicationRequest extends FormRequest
 {
+    /** @var array<string, mixed>|null */
+    public ?array $programmePricingSnapshot = null;
+
     protected function prepareForValidation(): void
     {
         foreach ([
@@ -66,12 +71,17 @@ class StorePublicApplicationRequest extends FormRequest
             'guardian_whatsapp_number' => $collectGuardian ? ['nullable', 'string', 'max:32'] : ['prohibited'],
             'guardian_relationship' => $collectGuardian ? ['nullable', 'string', 'max:80'] : ['prohibited'],
             'guardian_signature' => $collectGuardian ? ['nullable', File::image()->types(['jpg', 'jpeg', 'png', 'webp'])->max(2 * 1024)] : ['prohibited'],
-            'application_intake_id' => ['required', 'integer', Rule::exists('application_intakes', 'id')->where($forAcademy)],
+            'application_intake_id' => ['required_without:year_round_programme_id', 'prohibits:year_round_programme_id', 'nullable', 'integer', Rule::exists('application_intakes', 'id')->where($forAcademy)],
+            'year_round_programme_id' => ['nullable', 'integer', Rule::exists('programmes', 'id')->where($forAcademy)],
+            'pricing_option_id' => ['nullable', 'uuid'],
+            'pricing_period_id' => ['nullable', 'uuid'],
+            'pricing_plan_id' => ['nullable', 'uuid'],
+            'pricing_revision' => ['nullable', 'string', 'size:64'],
             'programme_cycle_payment_plan_id' => [
                 'nullable', 'integer', Rule::exists('programme_cycle_payment_plans', 'id')->withoutTrashed()->where($forAcademy),
             ],
             'preferred_branch_id' => [
-                $academy->branches()->where('is_active', true)->exists() ? 'required' : 'nullable',
+                $academy->branches()->where('is_active', true)->exists() && ! $this->filled('year_round_programme_id') ? 'required' : 'nullable',
                 'integer', Rule::exists('branches', 'id')->withoutTrashed()->where(fn ($query) => $query
                     ->where('academy_id', $academy->id)->where('is_active', true)),
             ],
@@ -99,14 +109,44 @@ class StorePublicApplicationRequest extends FormRequest
             foreach (array_diff(array_keys($this->input('custom_fields', [])), $allowed) as $key) {
                 $validator->errors()->add("custom_fields.{$key}", 'This field is not available for this academy.');
             }
+            if ($validator->errors()->isNotEmpty()) {
+                return;
+            }
             $academy = $this->academyOrFail();
+            $pricing = app(ProgrammePricing::class);
+            if ($this->filled('year_round_programme_id')) {
+                $programme = $academy->programmes()->where('is_active', true)->find($this->integer('year_round_programme_id'));
+                $catalogue = $programme === null ? null : $pricing->available($programme);
+                if ($catalogue === null) {
+                    $validator->errors()->add('year_round_programme_id', 'This programme is not accepting year-round applications.');
+
+                    return;
+                }
+                $branches = $programme->branches()->where('is_active', true);
+                if (($this->filled('preferred_branch_id') || $branches->exists())
+                    && ! $branches->whereKey($this->integer('preferred_branch_id'))->exists()) {
+                    $validator->errors()->add('preferred_branch_id', 'Choose an available programme location.');
+
+                    return;
+                }
+                $this->validatePricing($validator, $pricing, $catalogue, $academy->currency);
+
+                return;
+            }
             $intake = app(ApplicationIntakeAvailability::class)->query($academy)
+                ->with('programmeCycle.programme')
                 ->whereKey($this->input('application_intake_id'))->first();
             if ($intake === null) {
                 $validator->errors()->add('application_intake_id', 'This application option is no longer accepting applications.');
             } elseif ($intake->branch_id !== null && $intake->branch_id !== $this->integer('preferred_branch_id')) {
                 $validator->errors()->add('preferred_branch_id', 'The selected location is not available for this cohort.');
             } else {
+                $offering = $intake->programmeCycle;
+                if ($offering->pricing_options !== null) {
+                    $this->validatePricing($validator, $pricing, $pricing->available($offering->programme, $offering) ?? [], $offering->currency);
+
+                    return;
+                }
                 $plans = app(PublicProgrammePaymentPlans::class)
                     ->forOffering($intake->programmeCycle, $intake->cohort_id);
                 $selectedPlanId = $this->integer('programme_cycle_payment_plan_id');
@@ -117,6 +157,27 @@ class StorePublicApplicationRequest extends FormRequest
                 }
             }
         });
+    }
+
+    /** @param array<string, mixed> $catalogue */
+    private function validatePricing(Validator $validator, ProgrammePricing $pricing, array $catalogue, string $currency): void
+    {
+        if ($catalogue === [] || $this->filled('programme_cycle_payment_plan_id')) {
+            $validator->errors()->add('pricing_plan_id', 'Choose an available programme payment plan.');
+
+            return;
+        }
+        if ($catalogue['revision'] !== $this->input('pricing_revision')) {
+            $validator->errors()->add('pricing_plan_id', 'Programme pricing has changed. Reload the page and review the current options before applying.');
+
+            return;
+        }
+        try {
+            $this->programmePricingSnapshot = $pricing->snapshot($catalogue, $this->string('pricing_option_id')->toString(),
+                $this->string('pricing_period_id')->toString(), $this->string('pricing_plan_id')->toString(), $currency);
+        } catch (ValidationException $exception) {
+            $validator->errors()->merge($exception->errors());
+        }
     }
 
     public function academyOrFail(): Academy

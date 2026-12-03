@@ -18,6 +18,7 @@ use App\Models\ProgrammeCycle;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\Vite;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
@@ -112,6 +113,78 @@ class PublicWebsiteTest extends TestCase
             'is_published' => true,
             'sections' => $sections,
         ])->assertSessionHasNoErrors();
+    }
+
+    public function test_owners_can_change_a_public_address_without_submitting_website_content(): void
+    {
+        [$owner, $academy, $website] = $this->academyWebsite('original-address');
+        $sections = ['hero' => ['enabled' => true, 'title' => 'Welcome to our academy']];
+        $website->update(['sections' => $sections]);
+
+        $this->asAcademy($owner, $academy)->patch(route('academy.website.subdomain.update'), [
+            'subdomain' => '  New-Address  ',
+            'is_published' => false,
+            'sections' => ['hero' => ['title' => '']],
+        ])->assertRedirectToRoute('academy.website.edit')
+            ->assertInertiaFlash('toast.message', 'Website address saved.');
+
+        $website->refresh();
+        $this->assertSame('new-address', $website->subdomain);
+        $this->assertSame($sections, $website->sections);
+        $this->assertTrue($website->is_published);
+        $this->assertDatabaseHas('audit_logs', [
+            'academy_id' => $academy->id,
+            'actor_user_id' => $owner->id,
+            'action' => 'academy.website.updated',
+        ]);
+
+        $this->get(route('academy.website.edit'))->assertInertia(fn (Assert $page) => $page
+            ->where('website.subdomain', 'new-address')
+            ->where('website.public_url', 'https://new-address.bootcademy.com'));
+        $this->get('https://new-address.bootcademy.com/')->assertOk();
+        $this->get('https://original-address.bootcademy.com/')->assertNotFound();
+
+        $this->asAcademy($owner, $academy)->patch(route('academy.website.update'), [
+            'theme_key' => 'launch', 'is_published' => true, 'sections' => AcademyWebsiteDefaults::sections(),
+        ])->assertSessionHasNoErrors();
+        $this->assertSame('new-address', $website->fresh()->subdomain);
+    }
+
+    public function test_address_changes_reject_invalid_reserved_and_occupied_labels_and_require_a_manager(): void
+    {
+        [$owner, $academy, $website] = $this->academyWebsite('studio-one');
+        [, , $other] = $this->academyWebsite('taken-address');
+        $updateUrl = route('academy.website.subdomain.update');
+
+        foreach (['https://other.bootcademy.com', '-invalid', 'Admin', 'Taken-Address', str_repeat('a', 64)] as $address) {
+            $this->asAcademy($owner, $academy)->patch($updateUrl, ['subdomain' => $address])
+                ->assertSessionHasErrors('subdomain');
+        }
+
+        $coach = User::factory()->create();
+        AcademyMembership::factory()->for($coach)->for($academy)->asRole(AcademyRole::Coach)->create();
+        $this->asAcademy($coach, $academy)->patch($updateUrl, ['subdomain' => 'another-address'])->assertForbidden();
+
+        $this->assertSame('studio-one', $website->fresh()->subdomain);
+        $this->assertSame('taken-address', $other->fresh()->subdomain);
+    }
+
+    public function test_long_tenant_hosts_keep_asset_preload_response_headers_small(): void
+    {
+        $subdomain = str_repeat('a', 63);
+        $this->academyWebsite($subdomain);
+        $origin = 'https://'.$subdomain.'.bootcademy.com';
+        $preloads = [];
+        foreach (range(1, 30) as $index) {
+            $preloads[$origin.'/build/assets/application-chunk-'.$index.'.js'] = ['rel="modulepreload"', 'as="script"'];
+        }
+        Vite::partialMock()->shouldReceive('preloadedAssets')->andReturn($preloads);
+
+        $response = $this->get($origin.'/')->assertOk();
+        $linkHeader = (string) $response->headers->get('Link');
+
+        $this->assertCount(12, explode(', ', $linkHeader));
+        $this->assertLessThan(2048, strlen($linkHeader));
     }
 
     public function test_hero_media_opacity_must_be_a_percentage(): void

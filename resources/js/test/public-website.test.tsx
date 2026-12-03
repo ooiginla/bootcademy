@@ -20,11 +20,13 @@ vi.mock('@inertiajs/react', () => ({
         <a href={href}>{children}</a>
     ),
     Form: ({
+        action,
         children,
     }: {
+        action?: string;
         children: ReactNode | ((value: object) => ReactNode);
     }) => (
-        <form>
+        <form action={action}>
             {typeof children === 'function'
                 ? children({ processing: false, errors: {} })
                 : children}
@@ -275,6 +277,28 @@ describe('Bootcademy public website', () => {
             screen.getByRole('button', { name: 'Use theme default' }),
         );
         expect(screen.getByLabelText('Background colour')).toHaveValue('');
+
+        fireEvent.change(screen.getByLabelText('Academy subdomain'), {
+            target: { value: 'new-address' },
+        });
+        fireEvent.change(screen.getByLabelText('Public section name'), {
+            target: { value: '' },
+        });
+        const addressForm = screen
+            .getByRole('button', { name: 'Save website address' })
+            .closest('form') as HTMLFormElement;
+        const contentForm = screen
+            .getByRole('button', { name: /^Save website$/ })
+            .closest('form') as HTMLFormElement;
+
+        expect(addressForm).toHaveAttribute(
+            'action',
+            '/app/settings/website/subdomain',
+        );
+        expect(Object.fromEntries(new FormData(addressForm))).toEqual({
+            subdomain: 'new-address',
+        });
+        expect(new FormData(contentForm).has('subdomain')).toBe(false);
     });
 
     it('presents the built-in online store as a visible website module', () => {

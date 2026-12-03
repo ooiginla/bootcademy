@@ -1,4 +1,4 @@
-import { router } from '@inertiajs/react';
+import { Form, router } from '@inertiajs/react';
 import {
     CheckCircle2,
     CircleAlert,
@@ -22,6 +22,7 @@ import {
 import { formatCurrency } from '@/lib/money';
 import { loadPaystack, openPaystack } from '@/lib/paystack';
 import type { PublicAcademy, PublicSite } from '@/types/public-site';
+import type { PricingPlan } from '@/types/programme-pricing';
 
 type PaymentOption = {
     key: string;
@@ -129,6 +130,7 @@ export default function PublicApplicationFees({
     paystack_ready,
     completion_url,
     submitted = false,
+    renewal,
 }: {
     academy: PublicAcademy;
     site: PublicSite;
@@ -144,6 +146,8 @@ export default function PublicApplicationFees({
         cycle_name: string;
         branch_name: string;
         currency: string;
+        period_start?: string | null;
+        period_end?: string | null;
     };
     payment_plans?: Array<{
         id: number;
@@ -178,6 +182,13 @@ export default function PublicApplicationFees({
     paystack_ready: boolean;
     completion_url: string;
     submitted?: boolean;
+    renewal?: {
+        date: string;
+        price: string;
+        currency: string;
+        period: string;
+        plans: PricingPlan[];
+    } | null;
 }) {
     const [selectedPlanId, setSelectedPlanId] = useState(
         String(
@@ -196,6 +207,7 @@ export default function PublicApplicationFees({
     const [message, setMessage] = useState('');
     const [couponCode, setCouponCode] = useState('');
     const [paymentReference, setPaymentReference] = useState('');
+    const [renewalPlanId, setRenewalPlanId] = useState('');
     const stopped = useRef(false);
     const currency = offering.currency;
     const selectedPlan = payment_plans.find(
@@ -343,7 +355,7 @@ export default function PublicApplicationFees({
                 `${base_url}/applications/${application.reference}/payments`,
                 {
                     ...selectionPayload(),
-                    selection: 'initial',
+                    selection: payment_options[0]?.key ?? 'initial',
                     apply_selection: !selection_locked,
                 },
             );
@@ -661,6 +673,117 @@ export default function PublicApplicationFees({
                         </div>
 
                         <aside className="space-y-4 lg:sticky lg:top-28 lg:col-start-2 lg:row-span-2 lg:row-start-1">
+                            {renewal && (
+                                <Form
+                                    action={`${base_url}/applications/${application.reference}/renewal`}
+                                    method="post"
+                                    className="space-y-3 rounded-3xl border bg-white p-6"
+                                >
+                                    {({ processing, errors }) => (
+                                        <>
+                                            <h2 className="font-black">
+                                                Confirm renewal
+                                            </h2>
+                                            <p className="text-sm text-slate-600">
+                                                {renewal.period} ·{' '}
+                                                {formatCurrency(
+                                                    renewal.currency,
+                                                    renewal.price,
+                                                )}{' '}
+                                                · Starts {renewal.date}
+                                            </p>
+                                            <input
+                                                type="hidden"
+                                                name="token"
+                                                value={application.token}
+                                            />
+                                            <input
+                                                type="hidden"
+                                                name="date"
+                                                value={renewal.date}
+                                            />
+                                            {renewal.plans.length > 0 && (
+                                                <label className="grid gap-2 text-sm font-bold">
+                                                    Payment plan
+                                                    <select
+                                                        name="plan"
+                                                        required
+                                                        value={renewalPlanId}
+                                                        onChange={(event) =>
+                                                            setRenewalPlanId(
+                                                                event.target
+                                                                    .value,
+                                                            )
+                                                        }
+                                                        className="h-10 rounded-lg border px-3"
+                                                    >
+                                                        <option value="">
+                                                            Choose a payment
+                                                            plan
+                                                        </option>
+                                                        {renewal.plans.map(
+                                                            (plan) => (
+                                                                <option
+                                                                    key={
+                                                                        plan.id
+                                                                    }
+                                                                    value={
+                                                                        plan.id
+                                                                    }
+                                                                >
+                                                                    {plan.name}
+                                                                </option>
+                                                            ),
+                                                        )}
+                                                    </select>
+                                                </label>
+                                            )}
+                                            {renewal.plans
+                                                .find(
+                                                    (plan) =>
+                                                        plan.id ===
+                                                        renewalPlanId,
+                                                )
+                                                ?.installments.map(
+                                                    (row, index) => (
+                                                        <p
+                                                            key={index}
+                                                            className="text-sm text-slate-600"
+                                                        >
+                                                            {formatCurrency(
+                                                                renewal.currency,
+                                                                row.amount,
+                                                            )}{' '}
+                                                            · Day{' '}
+                                                            {Number(
+                                                                row.due_days,
+                                                            ) + 1}
+                                                        </p>
+                                                    ),
+                                                )}
+                                            {Object.values(errors)[0] && (
+                                                <p
+                                                    role="alert"
+                                                    className="text-sm text-red-700"
+                                                >
+                                                    {Object.values(errors)[0]}
+                                                </p>
+                                            )}
+                                            <button
+                                                type="submit"
+                                                disabled={
+                                                    processing ||
+                                                    (renewal.plans.length > 0 &&
+                                                        !renewalPlanId)
+                                                }
+                                                className="rounded-full bg-slate-950 px-4 py-2 text-sm font-bold text-white disabled:opacity-50"
+                                            >
+                                                Confirm and issue invoice
+                                            </button>
+                                        </>
+                                    )}
+                                </Form>
+                            )}
                             <div
                                 className="rounded-3xl bg-slate-950 p-6 text-white shadow-xl"
                                 aria-live="polite"
@@ -678,6 +801,14 @@ export default function PublicApplicationFees({
                                     {offering.cycle_name} ·{' '}
                                     {offering.branch_name}
                                 </p>
+                                {offering.period_start &&
+                                    offering.period_end && (
+                                        <p className="mt-1 text-xs text-white/65">
+                                            Billing period{' '}
+                                            {offering.period_start} to{' '}
+                                            {offering.period_end}
+                                        </p>
+                                    )}
                                 {summary.totalMinor > 0 ? (
                                     <div className="mt-6 divide-y divide-white/10 border-y border-white/10 text-sm">
                                         {summary.lines.map((line, index) => (

@@ -11,11 +11,14 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
+/** @property array<string, mixed>|null $pricing
+ * @property bool $accepts_year_round_applications
+ */
 #[Fillable([
     'academy_id', 'name', 'code', 'description', 'duration', 'delivery_format',
     'programme_type', 'public_timezone', 'level', 'outcomes_html', 'skills_gained_html',
     'curriculum_html', 'eligibility_html', 'audience_html', 'demand_html',
-    'application_process_html', 'tools_platforms', 'faqs', 'testimonials', 'hero_image_path', 'is_active',
+    'application_process_html', 'tools_platforms', 'faqs', 'testimonials', 'hero_image_path', 'is_active', 'pricing', 'accepts_year_round_applications',
 ])]
 class Programme extends Model
 {
@@ -50,6 +53,8 @@ class Programme extends Model
             'faqs' => 'array',
             'testimonials' => 'array',
             'is_active' => 'boolean',
+            'pricing' => 'array',
+            'accepts_year_round_applications' => 'boolean',
         ];
     }
 }

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Academies\ApplicationIntakeAvailability;
+use App\Academies\ProgrammePricing;
 use App\Academies\PublicProgrammePaymentPlans;
 use App\Academies\PublicSiteSeo;
 use App\Enums\AcademyCycleStatus;
@@ -58,7 +59,7 @@ class PublicAcademyWebsiteController extends Controller
         ]);
     }
 
-    public function programme(Request $request, string $subdomain, int $programme, PublicProgrammePaymentPlans $publicPlans): Response
+    public function programme(Request $request, string $subdomain, int $programme, PublicProgrammePaymentPlans $publicPlans, ProgrammePricing $pricing): Response
     {
         [$website, $common] = $this->common($request, $subdomain);
         $academy = $website->academy;
@@ -76,10 +77,15 @@ class PublicAcademyWebsiteController extends Controller
 
         return Inertia::render('public/programme', $common + [
             'programme' => $this->programmeData($record, $common['base_url']) + [
-                'offerings' => $offerings->map(fn (ProgrammeCycle $offering): array => $this->offeringData(
-                    $offering,
-                    $publicPlans->forOffering($offering, null),
-                )),
+                'has_year_round_pricing' => ! empty($pricing->available($record)['options']),
+                'offerings' => $offerings->map(function (ProgrammeCycle $offering) use ($pricing, $record, $publicPlans): ?array {
+                    $usesProgrammePricing = $offering->pricing_options !== null;
+                    if ($usesProgrammePricing && empty($pricing->available($record, $offering)['options'])) {
+                        return null;
+                    }
+
+                    return $this->offeringData($offering, $usesProgrammePricing ? [] : $publicPlans->forOffering($offering, null)) + ['uses_programme_pricing' => $usesProgrammePricing];
+                })->filter()->values(),
             ],
         ]);
     }
@@ -89,6 +95,7 @@ class PublicAcademyWebsiteController extends Controller
         string $subdomain,
         ApplicationIntakeAvailability $availability,
         PublicProgrammePaymentPlans $publicPlans,
+        ProgrammePricing $pricing,
     ): Response {
         [$website, $common] = $this->common($request, $subdomain);
         $academy = $website->academy;
@@ -100,13 +107,17 @@ class PublicAcademyWebsiteController extends Controller
         $plansByScope = [];
 
         return Inertia::render('public/application', $common + [
-            'intakes' => $intakes->map(function (ApplicationIntake $intake) use ($publicPlans, &$plansByScope): array {
+            'intakes' => $intakes->map(function (ApplicationIntake $intake) use ($publicPlans, $pricing, &$plansByScope): ?array {
                 $offering = $intake->programmeCycle;
+                $catalogue = $pricing->available($offering->programme, $offering);
+                if ($offering->pricing_options !== null && empty($catalogue['options'])) {
+                    return null;
+                }
                 $intakeBranch = $intake->getRelation('branch');
                 $offeringBranch = $offering->getRelation('branch');
                 $cohort = $intake->getRelation('cohort');
                 $scopeKey = $offering->id.':'.(int) ($intake->cohort_id ?? 0);
-                $plans = $plansByScope[$scopeKey] ??= $publicPlans->forOffering($offering, $intake->cohort_id);
+                $plans = $catalogue !== null ? [] : ($plansByScope[$scopeKey] ??= $publicPlans->forOffering($offering, $intake->cohort_id));
 
                 return $this->offeringData($offering, $plans) + [
                     'id' => $intake->id,
@@ -120,8 +131,23 @@ class PublicAcademyWebsiteController extends Controller
                         : ($offeringBranch instanceof Branch ? $offeringBranch->name : 'All locations'),
                     'opens_on' => $intake->opens_on?->toDateString(),
                     'closes_on' => $intake->closes_on?->toDateString(),
+                    'programme_pricing' => $catalogue,
                 ];
-            })->values(),
+            })->filter()->values(),
+            'year_round_programmes' => $academy->programmes()->where('is_active', true)->where('accepts_year_round_applications', true)
+                ->whereNotNull('pricing')->with(['branches' => fn ($query) => $query->where('is_active', true)->orderBy('name')])->orderBy('name')->get()
+                ->map(function (Programme $programme) use ($pricing, $academy): ?array {
+                    $catalogue = $pricing->available($programme);
+                    if (empty($catalogue['options'])) {
+                        return null;
+                    }
+
+                    return [
+                        'id' => $programme->id, 'name' => $programme->name, 'programme_pricing' => $catalogue,
+                        'locations' => $programme->branches->map(fn (Branch $branch): array => ['id' => $branch->id, 'name' => $branch->name])->values(),
+                        'currency' => $academy->currency,
+                    ];
+                })->filter()->values(),
             'custom_fields' => AcademyCustomField::query()
                 ->where('academy_id', $academy->id)->where('entity_type', 'player')->where('is_active', true)
                 ->orderBy('sort_order')->orderBy('id')->get()
@@ -135,6 +161,7 @@ class PublicAcademyWebsiteController extends Controller
                 ]),
             'locations' => $academy->branches()->where('is_active', true)->orderBy('name')->get(['id', 'name']),
             'countries' => config('countries'),
+            'default_programme_id' => $request->integer('programme') ?: null,
         ]);
     }
 

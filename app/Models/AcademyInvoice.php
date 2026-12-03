@@ -17,7 +17,9 @@ use Illuminate\Support\Carbon;
  * @property string|null $fee_name
  * @property int|null $application_id
  * @property int|null $player_id
- * @property int $academy_cycle_id
+ * @property int|null $academy_cycle_id
+ * @property Carbon|null $billing_period_start
+ * @property Carbon|null $billing_period_end
  * @property int|null $programme_cycle_id
  * @property int|null $programme_cycle_payment_plan_id
  * @property int|null $programme_id
@@ -38,6 +40,7 @@ use Illuminate\Support\Carbon;
     'programme_id', 'branch_id', 'purpose', 'status', 'currency', 'total_minor', 'paid_minor', 'written_off_minor',
     'academy_cycle_fee_id', 'enrollment_term_registration_id', 'scholarship_concession_minor', 'coupon_discount_minor', 'sponsor_responsibility_minor',
     'sponsor_paid_minor', 'issued_at', 'due_on', 'cancellation_reason', 'cancelled_at', 'cancelled_by_user_id', 'created_by_user_id',
+    'billing_period_start', 'billing_period_end',
 ])]
 class AcademyInvoice extends Model
 {
@@ -151,6 +154,7 @@ class AcademyInvoice extends Model
             'total_minor' => 'integer', 'paid_minor' => 'integer', 'written_off_minor' => 'integer',
             'scholarship_concession_minor' => 'integer', 'coupon_discount_minor' => 'integer', 'sponsor_responsibility_minor' => 'integer', 'sponsor_paid_minor' => 'integer',
             'issued_at' => 'immutable_datetime', 'due_on' => 'date', 'cancelled_at' => 'immutable_datetime',
+            'billing_period_start' => 'date', 'billing_period_end' => 'date',
         ];
     }
 }

@@ -74,6 +74,7 @@ export type AcademyApplication = {
     cohort_id?: number | null;
     cohort_name?: string | null;
     cycle_name: string | null;
+    pricing_summary?: string | null;
     cycle_id?: number | null;
     branch_id: number | null;
     branch_name: string | null;
@@ -1421,6 +1422,9 @@ export function ReviewDialog({
                         {application.cycle_name && (
                             <p>Cycle: {application.cycle_name}</p>
                         )}
+                        {application.pricing_summary && (
+                            <p>{application.pricing_summary}</p>
+                        )}
                     </div>
                     {customFields
                         .filter(
@@ -1528,6 +1532,9 @@ export function ReviewDialog({
                                         <select
                                             name="programme_id"
                                             className={selectClass}
+                                            disabled={
+                                                !!application.pricing_summary
+                                            }
                                             defaultValue={
                                                 application.programme_id ?? ''
                                             }
@@ -1553,6 +1560,9 @@ export function ReviewDialog({
                                         <select
                                             name="branch_id"
                                             className={selectClass}
+                                            disabled={
+                                                !!application.pricing_summary
+                                            }
                                             defaultValue={
                                                 application.branch_id ?? ''
                                             }

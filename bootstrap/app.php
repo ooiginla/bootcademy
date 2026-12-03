@@ -21,7 +21,8 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->web(append: [
             HandleAppearance::class,
             HandleInertiaRequests::class,
-            AddLinkHeadersForPreloadedAssets::class,
+            // Keep the response header small when preload URLs include long academy hostnames.
+            AddLinkHeadersForPreloadedAssets::using(12),
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

@@ -14,24 +14,22 @@ class UpdateAcademyWebsite
 {
     public function __construct(private readonly AuditLogger $audit) {}
 
-    /** @param array{subdomain: string, theme_key: string, is_published: bool, sections: array<string, array<string, mixed>>} $data */
+    /** @param array{subdomain?: string, theme_key?: string, is_published?: bool, sections?: array<string, array<string, mixed>>} $data */
     public function handle(Academy $academy, AcademyWebsite $website, User $actor, array $data, Request $request): AcademyWebsite
     {
         return DB::transaction(function () use ($academy, $website, $actor, $data, $request): AcademyWebsite {
             $before = $website->only(['subdomain', 'theme_key', 'is_published']);
-            $beforeSections = $website->resolvedSections();
-            $sections = AcademyWebsiteDefaults::merge($data['sections']);
+            $changedSections = [];
 
-            $website->update([
-                'subdomain' => $data['subdomain'],
-                'theme_key' => $data['theme_key'],
-                'is_published' => $data['is_published'],
-                'sections' => $sections,
-            ]);
+            if (isset($data['sections'])) {
+                $beforeSections = $website->resolvedSections();
+                $data['sections'] = AcademyWebsiteDefaults::merge($data['sections']);
+                $changedSections = collect($data['sections'])->keys()->filter(
+                    fn (string $key): bool => ($beforeSections[$key] ?? null) !== $data['sections'][$key],
+                )->values()->all();
+            }
 
-            $changedSections = collect($sections)->keys()->filter(
-                fn (string $key): bool => ($beforeSections[$key] ?? null) !== $sections[$key],
-            )->values()->all();
+            $website->update($data);
 
             $this->audit->record('academy.website.updated', $actor, $academy, $website, [
                 'before' => $before,

@@ -315,6 +315,85 @@ export default function AcademyWebsite({
                     </CardContent>
                 </Card>
 
+                <Card className="mb-6">
+                    <CardContent className="pt-6">
+                        <div className="flex items-center gap-2">
+                            <Globe2 className="size-5 text-primary" />
+                            <h2 className="font-semibold">Website address</h2>
+                        </div>
+                        <Form
+                            action="/app/settings/website/subdomain"
+                            method="patch"
+                            options={{ preserveScroll: true }}
+                            disableWhileProcessing
+                            className="mt-5 grid max-w-xl gap-4"
+                        >
+                            {({ processing, errors }) => (
+                                <>
+                                    <div className="grid gap-2">
+                                        <Label htmlFor="website-subdomain">
+                                            Academy subdomain
+                                        </Label>
+                                        <div className="flex overflow-hidden rounded-md border bg-background focus-within:ring-2 focus-within:ring-ring">
+                                            <Input
+                                                key={website.subdomain}
+                                                id="website-subdomain"
+                                                name="subdomain"
+                                                defaultValue={website.subdomain}
+                                                autoCapitalize="none"
+                                                spellCheck={false}
+                                                required
+                                                aria-invalid={Boolean(
+                                                    errors.subdomain,
+                                                )}
+                                                aria-describedby="website-subdomain-help website-subdomain-error"
+                                                className="rounded-none border-0 shadow-none focus-visible:ring-0"
+                                            />
+                                            <span className="flex items-center border-l bg-muted px-3 text-sm text-muted-foreground">
+                                                .{tenant_domain}
+                                            </span>
+                                        </div>
+                                        <InputError
+                                            id="website-subdomain-error"
+                                            message={errors.subdomain}
+                                        />
+                                        <p
+                                            id="website-subdomain-help"
+                                            className="text-xs text-muted-foreground"
+                                        >
+                                            The first part of the address can
+                                            contain up to 63 letters, numbers
+                                            and hyphens. Changing it breaks
+                                            links to the old address.
+                                        </p>
+                                    </div>
+                                    <p className="text-sm text-muted-foreground">
+                                        Saved address{' '}
+                                        <a
+                                            href={website.public_url}
+                                            target="_blank"
+                                            rel="noreferrer"
+                                            className="break-all underline"
+                                        >
+                                            {website.public_url}
+                                        </a>
+                                    </p>
+                                    <div>
+                                        <Button
+                                            type="submit"
+                                            disabled={processing}
+                                        >
+                                            {processing
+                                                ? 'Saving…'
+                                                : 'Save website address'}
+                                        </Button>
+                                    </div>
+                                </>
+                            )}
+                        </Form>
+                    </CardContent>
+                </Card>
+
                 <Form
                     action="/app/settings/website"
                     method="patch"
@@ -326,39 +405,9 @@ export default function AcademyWebsite({
                             <Card>
                                 <CardContent className="grid gap-6 pt-6 lg:grid-cols-[1fr_0.9fr]">
                                     <div>
-                                        <div className="flex items-center gap-2">
-                                            <Globe2 className="size-5 text-primary" />
-                                            <h2 className="font-semibold">
-                                                Address and publishing
-                                            </h2>
-                                        </div>
-                                        <div className="mt-5 grid gap-2">
-                                            <Label htmlFor="website-subdomain">
-                                                Academy subdomain
-                                            </Label>
-                                            <div className="flex overflow-hidden rounded-md border bg-background focus-within:ring-2 focus-within:ring-ring">
-                                                <Input
-                                                    id="website-subdomain"
-                                                    name="subdomain"
-                                                    defaultValue={
-                                                        website.subdomain
-                                                    }
-                                                    required
-                                                    pattern="[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
-                                                    className="rounded-none border-0 shadow-none focus-visible:ring-0"
-                                                />
-                                                <span className="flex items-center border-l bg-muted px-3 text-sm text-muted-foreground">
-                                                    .{tenant_domain}
-                                                </span>
-                                            </div>
-                                            <InputError
-                                                message={errors.subdomain}
-                                            />
-                                            <p className="text-xs text-muted-foreground">
-                                                Live address:{' '}
-                                                {website.public_url}
-                                            </p>
-                                        </div>
+                                        <h2 className="font-semibold">
+                                            Publishing
+                                        </h2>
                                         <div className="mt-5 flex items-start gap-3 rounded-xl border p-4">
                                             <input
                                                 type="hidden"

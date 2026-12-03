@@ -23,13 +23,14 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * @property ProgrammeCyclePaymentMode $payment_mode
  * @property EnrollmentPaymentRule $enrollment_payment_rule
  * @property bool $is_active
+ * @property array<string, string|null>|null $pricing_options
  * @property-read AcademyCycle $cycle
  * @property-read Programme $programme
  * @property-read Branch|null $branch
  */
 #[Fillable([
     'academy_id', 'academy_cycle_id', 'programme_id', 'fee_name', 'branch_id', 'branch_scope_id', 'currency', 'application_fee_minor',
-    'payment_mode', 'enrollment_payment_rule', 'is_active',
+    'payment_mode', 'enrollment_payment_rule', 'is_active', 'pricing_options',
 ])]
 class ProgrammeCycle extends Model
 {
@@ -104,7 +105,7 @@ class ProgrammeCycle extends Model
     {
         return [
             'application_fee_minor' => 'integer', 'payment_mode' => ProgrammeCyclePaymentMode::class,
-            'enrollment_payment_rule' => EnrollmentPaymentRule::class, 'is_active' => 'boolean',
+            'enrollment_payment_rule' => EnrollmentPaymentRule::class, 'is_active' => 'boolean', 'pricing_options' => 'array',
         ];
     }
 }

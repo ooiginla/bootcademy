@@ -6,6 +6,7 @@ use App\Academies\AcademyContext;
 use App\Academies\Actions\BulkReenrollProgrammeMembers;
 use App\Academies\Actions\SaveProgramme;
 use App\Academies\Actions\SoftDeleteAcademyRecord;
+use App\Academies\ProgrammePricing;
 use App\Enums\AcademyCycleType;
 use App\Enums\CohortMembershipStatus;
 use App\Enums\EnrollmentStatus;
@@ -66,7 +67,7 @@ class ProgrammeController extends Controller
         return back();
     }
 
-    public function show(Request $request, Programme $programme, AcademyContext $context): Response
+    public function show(Request $request, Programme $programme, AcademyContext $context, ProgrammePricing $pricing): Response
     {
         abort_unless($programme->academy_id === $context->id(), 404);
         $academy = $context->academy();
@@ -108,7 +109,12 @@ class ProgrammeController extends Controller
         }
 
         $programme->load('branches:id,name,is_active');
-        $activeTab = $request->query('tab') === 'members' ? 'members' : 'details';
+        $activeTab = match ($request->query('tab')) {
+            'members' => 'members',
+            'pricing' => $canManage ? 'pricing' : 'details',
+            'levels' => $canManage ? 'levels' : 'details',
+            default => 'details',
+        };
 
         return Inertia::render('academies/programme-details', [
             'programme' => [
@@ -166,6 +172,19 @@ class ProgrammeController extends Controller
             ] : null,
             'active_tab' => $activeTab,
             'can_manage' => $canManage,
+            'pricing_setup' => in_array($activeTab, ['levels', 'pricing'], true) ? [
+                'pricing' => $programme->pricing,
+                'catalogue_version' => $pricing->adminRevision($programme),
+                'accepts_year_round_applications' => $programme->accepts_year_round_applications,
+                'currency' => $academy->currency,
+                'offerings' => $academy->programmeCycles()->where('programme_id', $programme->id)
+                    ->where('is_active', true)->with(['cycle', 'branch'])->get()
+                    ->map(fn ($offering): array => [
+                        'id' => $offering->id,
+                        'label' => $offering->cycle->name.' · '.($offering->branch->name ?? 'All locations'),
+                        'options' => $offering->pricing_options,
+                    ])->values(),
+            ] : null,
         ]);
     }
 

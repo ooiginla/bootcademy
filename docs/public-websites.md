@@ -10,6 +10,9 @@ Academy owners edit the website at `/app/settings/website`. Local previews use:
 http://127.0.0.1:8000/sites/{academy-subdomain}
 ```
 
+Use **Save website address** to change the subdomain independently of the website content and
+publishing settings. Existing links to the previous address stop opening the site after the rename.
+
 Hero settings include an image/video fit (`contain` shows the complete media without cropping; `cover` fills the hero and may crop its edges), an opacity percentage, a dark-overlay direction (`left to right`, `right to left` or `none`), configurable fallback labels and URLs for both calls to action, independent button visibility controls, and a visibility control for the “Find your pathway” panel. `Contain` is the default. Image-only mobile heroes use the active image's natural aspect ratio instead of retaining the desktop minimum height, avoiding letterbox bands above and below the media. An opacity of `100` with the overlay set to `none` displays media at full brightness; lower opacity values progressively reveal the hero background. Empty fallback copy is rendered as empty content rather than the text `null`.
 
 Programme pages and the application flow are beneath that URL. The first step validates and saves the applicant, guardian consent, selected programme/cycle and custom-field values. The saved application then opens a private, token-protected fee page; payment-plan choices are deliberately not collected on the biodata form.
@@ -31,6 +34,14 @@ Programme, cycle, cohort and location are displayed as separate dependent contro
 Academy settings control whether the public form collects guardian/contact details. The same settings provide configurable singular and plural labels, so the UI and API configuration can use terms such as `Guardian`, `Parent` or `Next of Kin` without changing the stored domain model. Disabling collection hides those fields and causes submitted guardian fields to be rejected server-side.
 
 Programme creation remains intentionally short. After creation, Owner/Admin users can use Edit to add an optional public profile: a replaceable hero image, duration, delivery format, programme type, timezone, level, formatted outcomes, skills, curriculum, eligibility, audience, demand and application process, plus repeatable tools/platforms, FAQs and testimonials. Rich content is allow-list sanitized on the server before storage. Hero images remain in private storage and are served through academy-scoped routes. Public programme pages combine this profile with academy-scoped active cycles, branch availability, fee breakdowns and payment arrangements.
+
+## Programme options and renewal
+
+Open **Programmes → [Programme] → Levels** to name the public application fields. In **Options & Pricing**, create an option and open it to create or assign a reusable price schedule. Open the schedule for its billing periods, then open a period to view its payment plans. A billing period sets the price and duration in months. Use zero months for a one-off purchase. Each payment plan sets the amounts and relative due dates within one invoice. Draft pricing is hidden from applicants until it has a valid payment plan.
+
+Under **Options & Pricing → Enrolment & cycles**, enable year-round applications to accept an application without a cycle. To use the programme catalogue in a cycle, select an existing offering, choose its available options, and optionally assign a different price schedule. Cycle-based applications still require an open cohort intake. Offerings using their own cycle prices continue to present their existing payment plans.
+
+The application form shows only choices available under the selected path. Bootcademy saves the agreed price, instalments, and renewal policy on submission. The first period starts on enrolment. The hourly Laravel scheduler issues automatic renewal invoices or queues a confirmation email when required. Confirmed renewals create one invoice for the period while the enrolment is eligible. Renewal produces an invoice payable through the applicant's fees page. It does not debit a stored card.
 
 ## Production subdomains
 
@@ -73,6 +84,20 @@ php artisan optimize:clear
 php artisan config:cache
 php artisan route:cache
 ```
+
+If a tenant homepage returns `502` while the `/sites/{slug}` preview works, check the Nginx error
+log for `upstream sent too big header`. Laravel limits Vite's preload response header to twelve
+entries. On Nginx installations that use PHP-FPM, an existing deployment can also accommodate the
+larger header by setting these values in the PHP location that contains `fastcgi_pass`:
+
+```nginx
+fastcgi_buffer_size 16k;
+fastcgi_buffers 8 16k;
+fastcgi_busy_buffers_size 32k;
+```
+
+Replace any existing settings for these directives in that location. Run
+`sudo nginx -t && sudo systemctl reload nginx`, then retry the homepage and `/apply`.
 
 Verify one published academy end to end, replacing `{slug}` with its saved website subdomain:
 

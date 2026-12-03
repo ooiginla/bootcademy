@@ -35,12 +35,12 @@ class PlayerController extends Controller
         abort_unless($player->academy_id === $context->id(), 404);
         $player->load([
             'guardians', 'customFieldValues.field', 'enrollments.programme', 'enrollments.branch', 'enrollments.cycle',
-            'invoices.cycle', 'invoices.programmeCycle.programme', 'invoices.cycleFee',
+            'invoices.cycle', 'invoices.programme', 'invoices.programmeCycle.programme', 'invoices.cycleFee',
             'invoices.installments', 'payments.allocations.invoice',
         ]);
         $cycleIds = $player->enrollments->pluck('academy_cycle_id')
-            ->merge($player->invoices->pluck('academy_cycle_id'))->filter()->unique()->values();
-        $cycles = $context->academy()->cycles()->whereIn('id', $cycleIds)->get()->keyBy('id');
+            ->merge($player->invoices->pluck('academy_cycle_id'))->unique()->values();
+        $cycles = $context->academy()->cycles()->whereIn('id', $cycleIds->filter())->get()->keyBy('id');
         $openInvoices = $player->invoices->reject(fn ($invoice): bool => $invoice->status->value === 'void');
         $activeEnrollments = $player->enrollments->filter(fn (Enrollment $enrollment): bool => $enrollment->status->value === 'active');
         $invoicedFeeIds = $player->invoices->pluck('academy_cycle_fee_id')->filter();
@@ -86,13 +86,13 @@ class PlayerController extends Controller
                 'custom_fields' => $player->customFieldValues->map(fn (PlayerCustomFieldValue $value): array => [
                     'label' => $value->field->label, 'value' => $value->value,
                 ])->values(),
-                'cycles' => $cycleIds->map(function (int $cycleId) use ($player, $cycles): array {
+                'cycles' => $cycleIds->map(function (?int $cycleId) use ($player, $cycles): array {
                     $cycle = $cycles->get($cycleId);
                     $invoices = $player->invoices->where('academy_cycle_id', $cycleId)->values();
                     $billableInvoices = $invoices->reject(fn ($invoice) => $invoice->status->value === 'void');
 
                     return [
-                        'id' => $cycleId, 'name' => $cycle instanceof AcademyCycle ? $cycle->name : 'Unknown cycle',
+                        'id' => $cycleId ?? 0, 'name' => $cycle instanceof AcademyCycle ? $cycle->name : 'Year-round enrolment',
                         'type' => $cycle instanceof AcademyCycle ? $cycle->type->value : 'fixed',
                         'status' => $cycle instanceof AcademyCycle ? $cycle->status->value : 'closed',
                         'billed' => Money::fromMinor((int) $billableInvoices->sum('total_minor')),
@@ -112,7 +112,7 @@ class PlayerController extends Controller
                                 'programme' => 'Programme fee',
                                 default => 'Custom fee',
                             },
-                            'programme' => $invoice->programmeCycle?->programme?->name ?? $invoice->cycleFee?->name ?? 'Custom fee',
+                            'programme' => $invoice->programmeCycle?->programme?->name ?? $invoice->programme->name ?? $invoice->cycleFee?->name ?? 'Custom fee',
                             'status' => $invoice->status->value,
                             'currency' => $invoice->currency, 'total' => Money::fromMinor($invoice->total_minor),
                             'paid' => Money::fromMinor($invoice->paid_minor), 'written_off' => Money::fromMinor($invoice->written_off_minor),
@@ -120,11 +120,11 @@ class PlayerController extends Controller
                             'scholarship_concession' => Money::fromMinor($invoice->scholarship_concession_minor),
                             'sponsor_responsibility' => Money::fromMinor($invoice->sponsor_responsibility_minor),
                             'sponsor_paid' => Money::fromMinor($invoice->sponsor_paid_minor),
-                            'cycle_type' => $invoice->cycle->type->value,
-                            'cycle_starts_on' => $invoice->cycle->starts_on?->toDateString(),
-                            'cycle_ends_on' => $invoice->cycle->ends_on?->toDateString(),
-                            'cycle_duration' => $invoice->cycle->duration_value,
-                            'cycle_duration_unit' => $invoice->cycle->duration_unit?->value,
+                            'cycle_type' => $invoice->billing_period_start !== null ? 'fixed' : ($invoice->cycle?->type->value ?? 'fixed'),
+                            'cycle_starts_on' => $invoice->billing_period_start?->toDateString() ?? $invoice->cycle?->starts_on?->toDateString(),
+                            'cycle_ends_on' => $invoice->billing_period_end?->toDateString() ?? $invoice->cycle?->ends_on?->toDateString(),
+                            'cycle_duration' => $invoice->cycle?->duration_value,
+                            'cycle_duration_unit' => $invoice->cycle?->duration_unit?->value,
                             'installments' => $invoice->installments->sortBy('sequence')->values()->map(fn ($installment): array => [
                                 'name' => $installment->name, 'amount' => Money::fromMinor($installment->amount_minor),
                                 'paid' => Money::fromMinor($installment->paid_minor), 'due_on' => $installment->due_on?->toDateString(),

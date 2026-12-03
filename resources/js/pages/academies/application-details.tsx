@@ -210,6 +210,12 @@ export default function ApplicationDetailsPage({
                                 label="Programme"
                                 value={application.programme_name}
                             />
+                            {application.pricing_summary && (
+                                <Detail
+                                    label="Selected pricing"
+                                    value={application.pricing_summary}
+                                />
+                            )}
                             <Detail
                                 label="Branch"
                                 value={application.branch_name}

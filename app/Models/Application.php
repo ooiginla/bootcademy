@@ -42,6 +42,10 @@ use Illuminate\Support\Carbon;
  * @property int|null $programme_id
  * @property int|null $programme_cycle_id
  * @property int|null $programme_cycle_payment_plan_id
+ * @property array<string, mixed>|null $pricing_snapshot
+ * @property int|null $billing_enrollment_id
+ * @property Carbon|null $renewal_on
+ * @property Carbon|null $renewal_prompted_for
  * @property int|null $branch_id
  * @property array<string, mixed>|null $custom_fields
  * @property ApplicationStatus $status
@@ -60,6 +64,7 @@ use Illuminate\Support\Carbon;
     'guardian_consent_at', 'privacy_policy_version',
     'programme_id', 'branch_id', 'custom_fields', 'status',
     'programme_cycle_id', 'programme_cycle_payment_plan_id', 'cohort_id', 'application_intake_id',
+    'pricing_snapshot', 'billing_enrollment_id', 'renewal_on', 'renewal_prompted_for',
     'review_notes', 'reviewed_by_user_id', 'reviewed_at', 'converted_player_id', 'enrolled_at',
 ])]
 class Application extends Model
@@ -76,6 +81,12 @@ class Application extends Model
     public function programme(): BelongsTo
     {
         return $this->belongsTo(Programme::class);
+    }
+
+    /** @return BelongsTo<Enrollment, $this> */
+    public function billingEnrollment(): BelongsTo
+    {
+        return $this->belongsTo(Enrollment::class, 'billing_enrollment_id');
     }
 
     /** @return BelongsTo<ProgrammeCycle, $this> */
@@ -144,6 +155,7 @@ class Application extends Model
             'date_of_birth' => 'date', 'custom_fields' => 'array', 'status' => ApplicationStatus::class,
             'guardian_consent_at' => 'immutable_datetime',
             'reviewed_at' => 'immutable_datetime', 'enrolled_at' => 'immutable_datetime',
+            'pricing_snapshot' => 'array', 'renewal_on' => 'date', 'renewal_prompted_for' => 'date',
         ];
     }
 }

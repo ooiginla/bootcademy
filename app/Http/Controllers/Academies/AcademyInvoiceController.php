@@ -32,7 +32,8 @@ class AcademyInvoiceController extends Controller
         $dateTo = $this->validDate((string) $request->query('date_to', ''));
 
         $query = $academy->invoices()
-            ->when($cycleId, fn (Builder $query) => $query->where('academy_cycle_id', $cycleId))
+            ->when($cycleId === -1, fn (Builder $query) => $query->whereNull('academy_cycle_id'))
+            ->when($cycleId !== null && $cycleId !== -1, fn (Builder $query) => $query->where('academy_cycle_id', $cycleId))
             ->when($programmeId, fn (Builder $query) => $query->where('programme_id', $programmeId))
             ->when($branchId, fn (Builder $query) => $query->where('branch_id', $branchId))
             ->when($feeName !== '', fn (Builder $query) => $query->where('fee_name', $feeName))
@@ -61,7 +62,9 @@ class AcademyInvoiceController extends Controller
                 'owed' => Money::fromMinor((int) $summary->owed_minor),
                 'written_off' => Money::fromMinor((int) $summary->written_off_minor),
             ],
-            'cycles' => $academy->cycles()->orderByRaw("CASE status WHEN 'active' THEN 1 ELSE 2 END")->orderByDesc('starts_on')->get(['id', 'name']),
+            'cycles' => $academy->cycles()->orderByRaw("CASE status WHEN 'active' THEN 1 ELSE 2 END")->orderByDesc('starts_on')->get(['id', 'name'])
+                ->map(fn ($cycle): array => ['id' => $cycle->id, 'name' => $cycle->name])
+                ->when($academy->invoices()->whereNull('academy_cycle_id')->exists(), fn ($cycles) => $cycles->push(['id' => -1, 'name' => 'Year-round enrolment'])),
             'programmes' => $academy->programmes()->orderBy('name')->get(['id', 'name']),
             'branches' => $academy->branches()->orderBy('name')->get(['id', 'name']),
             'fee_names' => $academy->invoices()->whereNotNull('fee_name')->distinct()->orderBy('fee_name')->pluck('fee_name'),
@@ -92,7 +95,7 @@ class AcademyInvoiceController extends Controller
             'payer_name' => $person ? collect([$person->first_name, $person->middle_name, $person->last_name])->filter()->implode(' ') : 'Unknown payer',
             'player_id' => $invoice->player_id, 'application_id' => $invoice->application_id,
             'application_reference' => $invoice->application?->reference,
-            'cycle_name' => $invoice->cycle->name, 'programme_name' => $invoice->programme?->name,
+            'cycle_name' => $invoice->cycle->name ?? 'Year-round enrolment', 'programme_name' => $invoice->programme?->name,
             'branch_name' => $invoice->branch?->name,
         ];
     }

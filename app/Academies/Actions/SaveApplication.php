@@ -119,6 +119,14 @@ class SaveApplication
             }
         }
 
+        if ($application?->pricing_snapshot !== null) {
+            foreach (['programme_id', 'programme_cycle_id', 'branch_id', 'cohort_id'] as $key) {
+                if (array_key_exists($key, $data) && (int) $data[$key] !== (int) $application->getAttribute($key)) {
+                    throw ValidationException::withMessages([$key => 'This selection is tied to the programme pricing accepted by the applicant.']);
+                }
+            }
+        }
+
         try {
             if ($signature instanceof UploadedFile) {
                 $storedPath = $signature->store("academies/{$academy->id}/applications/signatures", 'local');

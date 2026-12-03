@@ -1,5 +1,6 @@
 <?php
 
+use App\Academies\Actions\BillProgrammeEnrollment;
 use App\Academies\Actions\ReconcileReferralRewards;
 use App\Academies\Actions\SendAcademyCommunication;
 use App\Models\AcademyCommunicationSetting;
@@ -14,6 +15,9 @@ use Illuminate\Support\Facades\Storage;
 Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
 })->purpose('Display an inspiring quote');
+
+Schedule::call(fn (BillProgrammeEnrollment $billing) => $billing->run())
+    ->hourly()->name('programme-enrollment-renewals')->withoutOverlapping();
 
 Schedule::call(function (): void {
     $disk = Storage::disk('local');

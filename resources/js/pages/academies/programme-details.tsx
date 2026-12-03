@@ -10,6 +10,9 @@ import { useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import DeleteRecordButton from '@/components/delete-record-button';
 import InputError from '@/components/input-error';
+import ProgrammePricingEditor, {
+    type PricingSetup,
+} from '@/components/programme-pricing-editor';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -395,6 +398,7 @@ export default function ProgrammeDetails({
     reenrollment_options,
     active_tab,
     can_manage,
+    pricing_setup,
 }: {
     programme: Programme;
     members: Paginator;
@@ -402,13 +406,14 @@ export default function ProgrammeDetails({
     selected_branch_id: number | null;
     selected_status: 'all' | 'active' | 'completed';
     reenrollment_options: ReenrollmentOptions | null;
-    active_tab: 'details' | 'members';
+    active_tab: 'details' | 'members' | 'levels' | 'pricing';
     can_manage: boolean;
+    pricing_setup?: PricingSetup | null;
 }) {
     const terminology = useAcademyTerminology();
     const [selectedIds, setSelectedIds] = useState<number[]>([]);
     const branchValue = selected_branch_id?.toString() ?? 'all';
-    const tabHref = (tab: 'details' | 'members') =>
+    const tabHref = (tab: 'details' | 'members' | 'levels' | 'pricing') =>
         `/app/programmes/${programme.id}?tab=${tab}&branch=${branchValue}&status=${selected_status}`;
 
     return (
@@ -460,7 +465,7 @@ export default function ProgrammeDetails({
                 <div
                     role="tablist"
                     aria-label="Programme sections"
-                    className="mb-6 flex w-fit gap-1 rounded-lg border bg-muted/40 p-1"
+                    className="mb-6 flex w-fit flex-wrap gap-1 rounded-lg border bg-muted/40 p-1"
                 >
                     <Link
                         href={tabHref('details')}
@@ -481,7 +486,38 @@ export default function ProgrammeDetails({
                             ({members.total})
                         </span>
                     </Link>
+                    {can_manage && (
+                        <Link
+                            href={tabHref('levels')}
+                            role="tab"
+                            aria-selected={active_tab === 'levels'}
+                            className={`rounded-md px-4 py-2 text-sm font-medium ${active_tab === 'levels' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted'}`}
+                        >
+                            Levels
+                        </Link>
+                    )}
+                    {can_manage && (
+                        <Link
+                            href={tabHref('pricing')}
+                            role="tab"
+                            aria-selected={active_tab === 'pricing'}
+                            className={`rounded-md px-4 py-2 text-sm font-medium ${active_tab === 'pricing' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted'}`}
+                        >
+                            Options &amp; Pricing
+                        </Link>
+                    )}
                 </div>
+
+                {(active_tab === 'levels' || active_tab === 'pricing') &&
+                    pricing_setup && (
+                        <section role="tabpanel">
+                            <ProgrammePricingEditor
+                                programmeId={programme.id}
+                                setup={pricing_setup}
+                                mode={active_tab}
+                            />
+                        </section>
+                    )}
 
                 {active_tab === 'details' && (
                     <section

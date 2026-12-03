@@ -30,7 +30,7 @@ class UpdateInvoiceInstallmentsRequest extends FormRequest
     public function rules(): array
     {
         $invoice = $this->invoice();
-        $fixed = $invoice->cycle->type === AcademyCycleType::Fixed;
+        $fixed = $invoice->billing_period_start !== null || $invoice->cycle?->type !== AcademyCycleType::Rolling;
 
         return [
             'installments' => ['required', 'array', 'min:1', 'max:24'],
@@ -63,10 +63,12 @@ class UpdateInvoiceInstallmentsRequest extends FormRequest
                     continue;
                 }
                 $total += Money::toMinor((string) $installment['amount']);
-                if ($invoice->cycle->type === AcademyCycleType::Fixed) {
+                if ($invoice->billing_period_start !== null || $invoice->cycle?->type !== AcademyCycleType::Rolling) {
                     $due = Carbon::parse($installment['due_on']);
-                    if ($due->lt($invoice->cycle->starts_on) || $due->gt($invoice->cycle->ends_on)) {
-                        $validator->errors()->add("installments.{$index}.due_on", 'Due dates must fall inside the invoice cycle.');
+                    $starts = $invoice->billing_period_start ?? $invoice->cycle?->starts_on;
+                    $ends = $invoice->billing_period_end ?? $invoice->cycle?->ends_on;
+                    if (($starts !== null && $due->lt($starts)) || ($ends !== null && $due->gt($ends))) {
+                        $validator->errors()->add("installments.{$index}.due_on", 'Due dates must fall inside the invoice period.');
                     }
                 } elseif ((int) $installment['due_offset_days'] > $invoice->cycle->maximumRollingDays()) {
                     $validator->errors()->add("installments.{$index}.due_offset_days", 'The due offset must fall inside the rolling duration.');

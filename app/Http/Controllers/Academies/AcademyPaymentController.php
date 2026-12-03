@@ -44,9 +44,9 @@ class AcademyPaymentController extends Controller
                     'player:id,first_name,middle_name,last_name',
                     'sponsor:id,name',
                     'allocations.invoice:id,number,purpose,academy_cycle_id,programme_cycle_id,programme_id',
-                    'allocations.invoice.cycle:id,name', 'allocations.invoice.programmeCycle.programme:id,name',
+                    'allocations.invoice.cycle:id,name', 'allocations.invoice.programme:id,name',
                 ])
-                ->when($cycleId, fn ($query) => $query->whereHas('allocations.invoice', fn ($query) => $query->where('academy_cycle_id', $cycleId)))
+                ->when($cycleId, fn ($query) => $query->whereHas('allocations.invoice', fn ($query) => $query->where('academy_cycle_id', $cycleId === -1 ? null : $cycleId)))
                 ->when($programmeId, fn ($query) => $query->whereHas('allocations.invoice', fn ($query) => $query->where('programme_id', $programmeId)))
                 ->when($method !== '', fn ($query) => $query->where('method', $method))
                 ->orderByDesc('received_on')->orderByDesc('id')->paginate(25)->withQueryString()
@@ -68,11 +68,13 @@ class AcademyPaymentController extends Controller
                         'application_id' => $payment->application_id, 'player_id' => $payment->player_id,
                         'application_reference' => $payment->application?->reference,
                         'invoice_number' => $invoice?->number, 'payment_type' => $invoice?->purpose->value,
-                        'cycle_name' => $invoice?->cycle?->name,
-                        'programme_name' => $invoice?->programmeCycle?->programme?->name,
+                        'cycle_name' => $invoice->cycle->name ?? ($invoice !== null ? 'Year-round enrolment' : null),
+                        'programme_name' => $invoice?->programme?->name,
                     ];
                 }),
-            'cycles' => $academy->cycles()->orderByDesc('starts_on')->get(['id', 'name']),
+            'cycles' => $academy->cycles()->orderByDesc('starts_on')->get(['id', 'name'])
+                ->map(fn ($cycle): array => ['id' => $cycle->id, 'name' => $cycle->name])
+                ->when($academy->invoices()->whereNull('academy_cycle_id')->exists(), fn ($cycles) => $cycles->push(['id' => -1, 'name' => 'Year-round enrolment'])),
             'programmes' => $academy->programmes()->orderBy('name')->get(['id', 'name']),
             'filters' => ['cycle_id' => $cycleId, 'programme_id' => $programmeId, 'method' => $method],
             'today' => now($academy->timezone)->toDateString(),

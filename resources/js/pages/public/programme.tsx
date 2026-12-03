@@ -27,7 +27,10 @@ import type {
     PublicSite,
 } from '@/types/public-site';
 
-type ProgrammeDetails = PublicProgramme & { offerings: PublicOffering[] };
+type ProgrammeDetails = PublicProgramme & {
+    offerings: PublicOffering[];
+    has_year_round_pricing?: boolean;
+};
 const richClass =
     'space-y-3 text-[15px] leading-7 text-slate-600 [&_a]:font-semibold [&_a]:text-[var(--site-primary)] [&_a]:underline [&_blockquote]:border-l-4 [&_blockquote]:border-[var(--site-primary)] [&_blockquote]:pl-4 [&_h2]:text-2xl [&_h2]:font-black [&_h2]:text-slate-950 [&_h3]:text-lg [&_h3]:font-black [&_h3]:text-slate-950 [&_h4]:font-bold [&_h4]:text-slate-950 [&_li]:my-1 [&_ol]:list-decimal [&_ol]:pl-5 [&_strong]:text-slate-900 [&_ul]:list-disc [&_ul]:pl-5';
 
@@ -316,14 +319,17 @@ export default function PublicProgrammeDetails({
                                     Fees & availability
                                 </p>
                                 <h2 className="mt-3 text-2xl font-black">
-                                    Choose your intake
+                                    {programme.has_year_round_pricing
+                                        ? 'Choose your programme options'
+                                        : 'Choose your intake'}
                                 </h2>
                                 <p className="mt-2 text-sm leading-6 text-white/55">
-                                    Review the active cycle, location and
-                                    payment options before applying.
+                                    {programme.has_year_round_pricing
+                                        ? 'Year-round applications are open. Review your options and pricing on the application form.'
+                                        : 'Review the active cycle, location and payment options before applying.'}
                                 </p>
                                 <a
-                                    href={`${base_url}/apply`}
+                                    href={`${base_url}/apply?programme=${programme.id}`}
                                     className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-full bg-[var(--site-primary)] px-5 py-3 text-sm font-extrabold text-[var(--site-primary-fg)]"
                                 >
                                     Apply for this programme{' '}
@@ -337,7 +343,7 @@ export default function PublicProgrammeDetails({
                                         offering={offering}
                                     />
                                 ))
-                            ) : (
+                            ) : !programme.has_year_round_pricing ? (
                                 <div className="rounded-3xl border border-dashed border-slate-300 bg-white p-7 text-center">
                                     <CalendarRange className="mx-auto size-8 text-slate-400" />
                                     <p className="mt-3 font-bold text-slate-900">
@@ -348,7 +354,7 @@ export default function PublicProgrammeDetails({
                                         and fees.
                                     </p>
                                 </div>
-                            )}
+                            ) : null}
                         </aside>
                     </div>
                 </section>
@@ -439,8 +445,10 @@ function OfferingCard({ offering }: { offering: PublicOffering }) {
                 <FeeStat
                     label="Programme fees"
                     amount={
-                        offering.total === null
-                            ? 'Ask the academy'
+                        offering.uses_programme_pricing
+                            ? 'See application options'
+                            : offering.total === null
+                                ? 'Ask the academy'
                             : formatCurrency(offering.currency, offering.total)
                     }
                 />
@@ -452,7 +460,7 @@ function OfferingCard({ offering }: { offering: PublicOffering }) {
                     )}
                 />
             </div>
-            {(offering.fee_items.length > 0 ||
+            {!offering.uses_programme_pricing && (offering.fee_items.length > 0 ||
                 offering.payment_plans.length > 1) && (
                 <details className="mt-5 rounded-2xl border border-slate-200 p-4">
                     <summary className="cursor-pointer list-none text-sm font-extrabold text-slate-900 marker:hidden">
